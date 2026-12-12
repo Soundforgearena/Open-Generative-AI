@@ -53,7 +53,7 @@ test('the generate route sends, prices and moderates the same stored line', asyn
   const src = await readFile(new URL('../app/api/generate/route.js', import.meta.url), 'utf8');
   assert.match(src, /spokenLinePrompt\(speechScene\)/);
   assert.match(src, /audio: Boolean\(spoken\)/);
-  assert.match(src, /tierVideoPayload\(model, \{[\s\S]*?\n\s+spoken,\n\s+\}\)/);
+  assert.match(src, /tierVideoPayload\(model, \{[\s\S]*?\n\s+spoken,\n\s+episode: episodeShot,\n\s+\}\)/);
   assert.match(src, /const promptText = `\$\{typeof input\?\.prompt === 'string' \? input\.prompt : ''\}\$\{spoken \?/);
   const projects = await readFile(new URL('../lib/director/plan-rows.js', import.meta.url), 'utf8');
   assert.match(projects, /dialogue: lane === 'music_video' \? '' : scene\.dialogue/);
@@ -70,6 +70,15 @@ test('a line written in the shot description is spoken when the Dialogue box is 
   assert.equal(sceneDialogue({ prompt: 'He says "A"', controls: { dialogue: 'B' } }), 'B');
   assert.equal(sceneDialogue({ prompt: 'He stares.', controls: { notes: 'then asks "Why?"' } }), 'Why?');
   assert.equal(sceneDialogue({ prompt: 'He stares.', controls: {} }), '');
+});
+
+test('script-format lines keep their speakers in order', async () => {
+  const { quotedSpeech, dialoguePrompt } = await import('../lib/studio/studio-model.js');
+  const d = quotedSpeech('Ashes scatter.\n\nVampire: \u201cYou\u2019re outnumbered.\u201d\n\nBlade: \u201cYou\u2019re underestimating me.\u201d\n\nBlade steps forward.');
+  assert.equal(d, 'Vampire: You\u2019re outnumbered. Blade: You\u2019re underestimating me.');
+  assert.match(dialoguePrompt({ dialogue: d }), /Vampire says "You\u2019re outnumbered\.", then Blade says "You\u2019re underestimating me\."/);
+  // A single label-like phrase typed in the box stays one line.
+  assert.match(dialoguePrompt({ dialogue: 'Note: this is it' }), /^The character speaks this line/);
 });
 
 test('spoken words are not lettered onto signs', async () => {

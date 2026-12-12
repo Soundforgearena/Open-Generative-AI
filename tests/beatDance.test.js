@@ -32,6 +32,11 @@ test('only non-sung dance scenes of 3-15 s become beat dance shots', () => {
   assert.ok(beatDanceFor({ ...base, prompt: 'reaction shots of people laughing' }, 'on'));
   assert.equal(beatDanceFor(base, 'off'), null);
   assert.equal(isDanceScene({ prompt: 'detail shots of feet sliding and hands clapping on the beat' }), true);
+  // Blocking is not dancing.
+  assert.equal(isDanceScene({ prompt: 'Blade steps forward as the camera pushes in' }), false);
+  // Episodes: music is background score, never a dance shot.
+  assert.equal(beatDanceFor(base, 'on', 'episode'), null);
+  assert.ok(beatDanceFor(base, 'auto', 'music_video'));
 });
 
 test('the dance setting round-trips and defaults to auto', () => {
