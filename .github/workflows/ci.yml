@@ -34,6 +34,9 @@ jobs:
       - name: Run npm test
         run: npm test
 
+      - name: Provider exposure cap concurrency test (real Postgres)
+        run: bash tests/sql/provider-exposure-cap.test.sh
+
       - name: Run npm run lint
         run: npm run lint
 

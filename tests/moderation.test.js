@@ -123,11 +123,11 @@ test('every visual prompt says everyone is fully clothed', () => {
 
 test('moderation runs before credits are reserved and before results are shown', () => {
   const still = read('lib/generation/still-job.js');
-  assert.ok(still.indexOf('const pre = await moderate(') < still.indexOf("callRpc(atCost ? 'reserve_paid_credits_v1'"));
+  assert.ok(still.indexOf('const pre = await moderate(') < still.indexOf("callRpc('reserve_provider_credits_v1'"));
   assert.ok(still.indexOf('const post = await moderate(') < still.indexOf("updateRows('scenes'"));
   assert.match(still, /release\('moderation_blocked'\)/);
   const gen = read('app/api/generate/route.js');
-  assert.ok(gen.indexOf('await moderate({ text: promptText })') < gen.indexOf("callRpc(atCost ? 'reserve_paid_credits_v1'"));
+  assert.ok(gen.indexOf('await moderate({ text: promptText })') < gen.indexOf("callRpc('reserve_provider_credits_v1'"));
   const jobs = read('app/api/jobs/[requestId]/route.js');
   assert.ok(jobs.indexOf('checkTakeOnce(job.id, outputUrl)') < jobs.indexOf("callRpc('settle_reservation_v2'"));
   assert.match(jobs, /status === 'completed' && outputUrl && !blockedTake/);
