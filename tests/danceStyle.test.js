@@ -65,3 +65,16 @@ test('the generate route reads the style only for beat dance shots', async () =>
   assert.match(gen, /danceStyle = await danceStyleFor\(\{/);
   assert.match(gen, /beatDancePrompt\(\{ scenePrompt: [^\n]*style: danceStyle \}\)/);
 });
+
+test('cool moves, but human ones; the Director plans spectacular music videos', async () => {
+  const b = danceStyleBrief({});
+  assert.match(b, /showstoppers/);
+  assert.match(b, /real weight and balance: no floating/);
+  const p = beatDancePrompt({ scenePrompt: 'x'.repeat(5000), bpm: 112, style: AMAPIANO });
+  assert.match(p, /Moves are human and physically real/);
+  assert.ok(p.length <= 3900);
+  const route = await readFile(new URL('../app/api/director/route.js', import.meta.url), 'utf8');
+  assert.match(route, /performance shots are the spine/);
+  assert.match(route, /show-stopper moment/);
+  assert.match(route, /no two neighbouring scenes share a shot size or camera move/);
+});
