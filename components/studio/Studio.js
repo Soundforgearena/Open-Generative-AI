@@ -55,6 +55,7 @@ import {
   serializeShotDirection,
   timelineOffsets,
   waveformBars,
+  quotedSpeech,
 } from '@/lib/studio/studio-model';
 import { demoStudioData } from '@/lib/studio/demo-studio';
 import { EMOTIONS, EMOTION_KEYS, cameraFor } from '@/lib/director/emotion';
@@ -1054,7 +1055,11 @@ function StudioWorkspace() {
   async function quoteScene(s) {
     if (!s.keyframe_approved) {
       const q = await quoteGeneration(stillPayload(s));
-      return { step: 'still', still: Number(q.credits_required), video: 0, lip: 0, total: Number(q.credits_required), list: Number(q.list_credits || q.credits_required), plan: q.plan_code || null };
+      // The most a still can cost: itself plus the sign-lettering fix, which
+      // is only charged when it is needed.
+      const fix = Number(q.lettering_fix_credits) || 0;
+      const most = Number(q.credits_required) + fix;
+      return { step: 'still', still: most, fix, video: 0, lip: 0, total: most, list: Number(q.list_credits || q.credits_required) + fix, plan: q.plan_code || null };
     }
     const q = await quoteGeneration(payloadFor(s));
     const video = Number(q.credits_required);
@@ -1103,8 +1108,11 @@ function StudioWorkspace() {
   async function runStill(s, maxCredits) {
     const r = await startGeneration({ ...stillPayload(s), confirmed_max_credits: maxCredits });
     if (r?.keyframe_url) {
-      setScenes((cur) => cur.map((x) => (x.id === s.id ? { ...x, keyframe_url: r.keyframe_url, keyframe_approved: false, thumbnail_url: x.versions?.length ? x.thumbnail_url : r.keyframe_url, status: 'needs_review' } : x)));
+      // The server may have swapped a real actor for an original character;
+      // the scene keeps the new description so its video matches.
+      setScenes((cur) => cur.map((x) => (x.id === s.id ? { ...x, ...(r.prompt ? { prompt: r.prompt } : {}), keyframe_url: r.keyframe_url, keyframe_approved: false, thumbnail_url: x.versions?.length ? x.thumbnail_url : r.keyframe_url, status: 'needs_review' } : x)));
     }
+    if (r?.notices?.length) setToast(r.notices.join(' '));
     return r;
   }
 
@@ -1347,6 +1355,7 @@ function StudioWorkspace() {
         let job;
         try {
           job = await startGeneration({ ...payloadFor(s, { twoStep: dialog.step === 'fallback' }), confirmed_max_credits: part.video });
+          if (job?.notices?.length) setToast(job.notices.join(' '));
         } catch (error) {
           if (!error.data?.blocked) throw error;
           blocked += 1; addBlock(s, error.data);
@@ -1938,7 +1947,7 @@ function StudioWorkspace() {
                     placeholder="e.g. Act Normal Now, Rum Bar"
                     onChange={(e) => patchVisualIdentity({ sign_text: e.target.value })} />
                 </label>
-                <p className="sx-hint sx-signs-hint">Up to three, separated by commas. Signs and posters show only real words; leave empty and the Director picks words that suit the place.</p>
+                <p className="sx-hint sx-signs-hint">Up to three short words, separated by commas, spelled exactly as you want them. Leave empty and signs stay blank, so no made-up lettering appears.</p>
                 <div className="sx-chips">
                   {styleTags.map((t) => (
                     <button key={t} type="button" className="sx-chip" aria-label={`Remove style tag ${t}`} onClick={() => patchVisualIdentity({ style_tags: styleTags.filter((x) => x !== t) })}>{t}</button>
@@ -1957,7 +1966,9 @@ function StudioWorkspace() {
                       onChange={(e) => patchControls({ dialogue: e.target.value })} />
                   </label>
                   <p className="sx-hint">
-                    {controls.dialogue?.trim()
+                    {!controls.dialogue?.trim() && (quotedSpeech(scene?.prompt) || quotedSpeech(controls.notes))
+                      ? `From your description, the character says: "${quotedSpeech(scene?.prompt) || quotedSpeech(controls.notes)}". The take has sound with lip sync, which costs a little more. Type a different line here to change it.`
+                      : controls.dialogue?.trim()
                       ? 'The character speaks this line with lip sync, and the take has sound. Sound costs more: the price before you animate includes it. One short line fits a shot (about 12 words for 5 seconds).'
                       : 'Leave empty for a silent shot. Add a line and the character says it on camera, in sync.'}
                   </p>
@@ -2271,6 +2282,9 @@ function StudioWorkspace() {
               <div><dt>{advanced ? 'Maximum debit' : 'Most this can cost'}</dt><dd>{genDialog.scope === 'all' ? genDialog.all.total : genDialog.total} credits{atCost ? ' (at cost)' : ''}</dd></div>
               <div><dt>Your balance</dt><dd>{credits ?? '—'} credits</dd></div>
               {genDialog.step !== 'still' && <div><dt>Model</dt><dd>{videoOption?.label}</dd></div>}
+              {genDialog.step === 'still' && (genDialog.parts?.[scene?.id]?.fix > 0) && (
+                <div><dt>Sign fix</dt><dd>Included in the maximum: +{genDialog.parts[scene.id].fix} credits per still, charged only if its sign lettering has to be corrected</dd></div>
+              )}
               {genDialog.step !== 'still' && (genDialog.scope === 'all' ? genDialog.all.performed > 0 : genDialog.parts?.[scene?.id]?.perform) && (
                 <div><dt>Sung performances</dt><dd>{genDialog.scope === 'all' ? `${genDialog.all.performed} scenes · lip sync included` : 'Lip sync included'}</dd></div>
               )}

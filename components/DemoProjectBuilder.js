@@ -10,6 +10,7 @@ import { createStoryboard } from '@/lib/storyboard';
 import { validateProjectInput } from '@/lib/validation';
 import AskAiDirectorButton from './AskAiDirectorButton';
 import { titleFromIdea } from '@/lib/studio/title-from-idea';
+import VideoTierPicker from './VideoTierPicker';
 
 const STYLES = ['Cinematic', 'Neo-noir', 'Documentary', 'Music video', 'Animation', 'Commercial'];
 const RATIOS = ['16:9', '9:16', '4:3', '1:1', '2.39:1'];
@@ -25,6 +26,7 @@ export default function DemoProjectBuilder({ sourceType = 'idea', template, onCr
     aspectRatio: template?.aspectRatio || '16:9',
     duration: template?.duration || 30,
     notes: '',
+    videoTier: 'standard',
   });
   const [errors, setErrors] = useState({});
   // Content check: a blocked idea comes back with a safe version to accept.
@@ -85,11 +87,12 @@ export default function DemoProjectBuilder({ sourceType = 'idea', template, onCr
     setPlanning(true);
     setMessage('');
     try {
-      const plan = await requestDirectorPlan(directorBrief(), 'episode', { sourceText: values.sourceText, notes: values.notes, title: values.title });
+      const plan = await requestDirectorPlan(directorBrief(), 'episode', { sourceText: values.sourceText, notes: values.notes, title: values.title, video_tier: values.videoTier });
       if (!plan?.scenes?.length) throw new Error('The Director could not plan this one. You were not charged. Try adding more detail.');
       const result = await createProject({
         lane: 'episode',
         title: values.title.trim() || plan.creative_title || titleFromIdea(values.sourceText),
+        video_tier: values.videoTier,
         plan: {
           ...plan,
           creative_title: values.title.trim() || plan.creative_title,
@@ -153,6 +156,7 @@ export default function DemoProjectBuilder({ sourceType = 'idea', template, onCr
         const result = await createProject({
           lane: 'episode',
           title: filled.title,
+          video_tier: values.videoTier,
           plan: {
             creative_title: filled.title,
             logline: values.sourceText,
@@ -210,6 +214,7 @@ export default function DemoProjectBuilder({ sourceType = 'idea', template, onCr
             </select>
           </label>
         </div>
+        <VideoTierPicker value={values.videoTier} onChange={(videoTier) => setValues((current) => ({ ...current, videoTier }))} />
         <details className="cinex-more-options">
           <summary>More options (title, style, visual notes)</summary>
           <label>
@@ -262,7 +267,7 @@ export default function DemoProjectBuilder({ sourceType = 'idea', template, onCr
             {planned.estimate ? (
               <span>
                 Making all of them costs about {planned.estimate.total_credits} credits (${planned.estimate.usd.toFixed(2)}):
-                {' '}{planned.estimate.still_credits} for the stills you approve first, then {planned.estimate.video_credits} to animate them at 720p{planned.estimate.speaking_scenes ? `, including sound for the ${planned.estimate.speaking_scenes} scene${planned.estimate.speaking_scenes === 1 ? '' : 's'} where characters speak` : ''}.
+                {' '}{planned.estimate.still_credits} for the stills you approve first, then {planned.estimate.video_credits} to animate them at 720p in {({ budget: 'Budget', standard: 'Standard', premium: 'Premium' })[planned.estimate.video_tier] || 'Standard'} quality{planned.estimate.speaking_scenes ? `, including sound for the ${planned.estimate.speaking_scenes} scene${planned.estimate.speaking_scenes === 1 ? '' : 's'} where characters speak` : ''}.
                 Nothing is charged until you confirm each step in the Studio. For a series, expect about this much per episode.
               </span>
             ) : (

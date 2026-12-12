@@ -9,6 +9,7 @@ import { AT_COST_POLICY, atCostCredits, isAtCostUser } from '../lib/billing/at-c
 import { providerCostCents } from '../lib/billing/provider-pricing.js';
 import { PLAN_PRICING_POLICY, planCredits } from '../lib/billing/plan-pricing.js';
 import { CREDIT_USD_VALUE_CENTS } from '../lib/billing/credit-catalog.js';
+import { clipSeconds, isTierVideoModel, projectVideoTier, tierVideoPayload, videoModelForTier } from '../lib/generation/video-tiers.js';
 
 const variable = 'CINEXVIDEO_STARTING_PROVIDER_ALLOWANCE_CENTS';
 const source = await readFile(new URL('../app/api/generate/route.js', import.meta.url), 'utf8');
@@ -61,11 +62,13 @@ function routeHarness({ credits, used = 0, revenue = 0, chargeback = false, supe
     moderate: async () => ({ allowed: true, categories: [], labels: [], top: {} }),
     handleModeration: async () => null, blockedMessage: () => '', SAFETY_RULE: '',
     blockedPayload: () => ({}), suggestSafeAlternative: async () => null,
+    swapRealPeople: async (text) => ({ text, swapped: [] }), swapNotice: () => '',
     LIKENESS_VIDEO_MODEL: 'seedance-v1.5-pro-i2v-fast', LIP_SYNC_MODEL: 'veed-lipsync',
     AT_COST_POLICY, atCostCredits, isAtCostUser, providerCostCents,
     PLAN_PRICING_POLICY, planCredits, planCodeFor: async () => null, runStillJob: unexpected,
     loadRuntimeSafetySignals, evaluateProviderExposure, evaluateReservationRisk, buildPreflightReport,
     CREDIT_USD_VALUE_CENTS,
+    clipSeconds, isTierVideoModel, projectVideoTier, tierVideoPayload, videoModelForTier,
   };
   const body = source.replace(/^import\s+[\s\S]*?\s+from\s+['"][^'"]+['"];\n/gm, '')
     .replace('export async function POST', 'async function POST');

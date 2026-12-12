@@ -30,6 +30,7 @@ import { rateLimit } from '../../../lib/rate-limit';
 import { EMOTION_KEYS } from '../../../lib/director/emotion';
 import { normalizeDirectorPlan, SHOT_CRAFT_BRIEF } from '../../../lib/director/plan-normalize.js';
 import { estimateProduction, liveQuote } from '../../../lib/director/production-estimate.js';
+import { cleanVideoTier } from '../../../lib/generation/video-tiers.js';
 import { directorModel } from '../../../lib/openai-models.js';
 
 const DIRECTOR_MODEL = directorModel();
@@ -175,7 +176,7 @@ const EMOTION_BRIEF =
   'and how it travels from start to finish (emotional_arc.journey): it must rise and fall and build to a clear peak. ' +
   'For every scene pick its emotion, intensity 1-10 and one short sentence on what the viewer should feel (viewer_feeling). ' +
   'Then let that feeling drive the scene: write what the performers\' faces and bodies do with genuine human expressions, ' +
-  'and put framing, lens, camera movement, light and colour in shot_direction. Prompts must describe real people, never generic stock poses. Any sign, poster, screen or paper in a prompt names its exact, real, correctly spelled words (for example a bar sign reading "RUM BAR"), or keeps writing out of frame.';
+  'and put framing, lens, camera movement, light and colour in shot_direction. Prompts must describe real people, never generic stock poses. Keep readable writing out of shots: image models garble lettering. Only when the story needs a sign, give it one or two short real words written exactly as: a sign reading "WORD" (for example a bar sign reading "RUM BAR").';
 
 const LANE_BRIEF = {
   music_video:
@@ -342,7 +343,8 @@ export async function POST(request) {
       const plan = normalizeDirectorPlan(model.data);
       if (!plan?.scenes?.length) return { response: safeError('Director service is temporarily unavailable.', 502) };
       // Scene count and what making them will cost, shown before any spend.
-      plan.estimate = await estimateProduction(plan.scenes, liveQuote({ selectOne, callRpc })).catch(() => null);
+      plan.estimate = await estimateProduction(plan.scenes, liveQuote({ selectOne, callRpc, videoTier: body.fields?.video_tier })).catch(() => null);
+      if (plan.estimate) plan.estimate.video_tier = cleanVideoTier(body.fields?.video_tier);
       return { usage: model.usage, response: Response.json({ plan }) };
     }));
   } catch (error) {
