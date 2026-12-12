@@ -32,6 +32,7 @@ import { sliceForBeatDance } from '../../../lib/music/beat-slice.js';
 import { dialoguePrompt, parseShotDirection } from '../../../lib/studio/studio-model.js';
 import { performWords } from '../../../lib/director/emotion.js';
 import { MOTION_MAX_MS, MOTION_MIN_MS, MOTION_MODEL, motionPrompt, sceneMotion, trimMotionClip } from '../../../lib/music/motion.js';
+import { swapNotice, swapRealPeople } from '../../../lib/moderation/likeness-swap.js';
 
 const SAFE_PROVIDER_FIELDS = new Set([
   'prompt',
@@ -396,6 +397,17 @@ export async function POST(request) {
     if (!priorReservation && exposure.decision !== 'allowed') {
       return safeError('This creative option is temporarily at capacity.', 503);
     }
+    // Real actors or public figures in a text prompt are swapped for original
+    // characters instead of blocking (the still step saves the same swap to
+    // the scene, so this is usually a cached no-op).
+    const notices = [];
+    if (typeof input?.prompt === 'string' && input.prompt.trim() && !lipSync) {
+      const swap = await swapRealPeople(input.prompt);
+      if (swap.swapped.length) {
+        input = { ...input, prompt: swap.text };
+        notices.push(swapNotice(swap.swapped));
+      }
+    }
     // Content check before anything is charged (stills were checked when made).
     {
       const promptText = `${typeof input?.prompt === 'string' ? input.prompt : ''}${spoken ? ` ${spoken}` : ''}`.trim();
@@ -703,7 +715,7 @@ export async function POST(request) {
       if (!persisted) throw new Error('provider job accepted but tracking persistence failed');
 
       return Response.json(
-        { job_id: jobId, request_id: providerRequestId, credits_required: credits, at_cost: atCost, scene_version: sceneVersion },
+        { job_id: jobId, request_id: providerRequestId, credits_required: credits, at_cost: atCost, scene_version: sceneVersion, ...(notices.length ? { notices } : {}) },
         { status: 202 }
       );
     } catch (providerError) {

@@ -90,12 +90,21 @@ test('writing that fails twice gets a third try with no writing at all', async (
     assert.match(prompts[1], /PHARMACY/);
     assert.match(prompts[2], /show no writing anywhere/);
     assert.doesNotMatch(prompts[2], /Writing in frame:|PHARMACY/);
-    // A face problem (not writing) still stops after two tries.
-    fakeMuapi();
+    // A hands problem gets a simpler-hands third try, then is reported.
+    const anatomyPrompts = [];
+    fakeMuapi(anatomyPrompts);
     let faceCalls = 0;
     await assert.rejects(makeStill({ base: 'https://m', apiKey: 'k', scenePrompt: 'x', aspectRatio: '16:9',
-      check: async () => { faceCalls += 1; return { ok: false, textOk: true, reason: 'extra finger' }; } }), StillQualityError);
-    assert.equal(faceCalls, 2);
+      check: async () => { faceCalls += 1; return { ok: false, textOk: true, malformed: true, reason: 'extra finger' }; } }),
+    (e) => e instanceof StillQualityError && e.url === null);
+    assert.equal(faceCalls, 3);
+    assert.match(anatomyPrompts[2], /hands relaxed and simple/);
+    // Only background writing still off after three tries: the last frame is
+    // handed back so the creator is not blocked.
+    fakeMuapi();
+    await assert.rejects(makeStill({ base: 'https://m', apiKey: 'k', scenePrompt: 'x', aspectRatio: '16:9',
+      check: async () => ({ ok: false, textOk: false, malformed: false, textIssue: 'OBHI' }) }),
+    (e) => e instanceof StillQualityError && /^https:\/\/cdn\//.test(e.url));
   } finally {
     globalThis.fetch = realFetch;
   }

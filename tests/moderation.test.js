@@ -124,7 +124,8 @@ test('every visual prompt says everyone is fully clothed', () => {
 test('moderation runs before credits are reserved and before results are shown', () => {
   const still = read('lib/generation/still-job.js');
   assert.ok(still.indexOf('const pre = await moderate(') < still.indexOf("callRpc('reserve_provider_credits_v1'"));
-  assert.ok(still.indexOf('const post = await moderate(') < still.indexOf("updateRows('scenes'"));
+  // The still is saved to the scene only after the output check.
+  assert.ok(still.indexOf('const post = await moderate(') < still.indexOf('keyframe_url: url,'));
   assert.match(still, /release\('moderation_blocked'\)/);
   const gen = read('app/api/generate/route.js');
   assert.ok(gen.indexOf('await moderate({ text: promptText })') < gen.indexOf("callRpc('reserve_provider_credits_v1'"));
