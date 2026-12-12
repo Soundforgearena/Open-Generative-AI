@@ -697,3 +697,29 @@
 .sx-block-alt textarea:focus { outline: 2px solid rgba(232, 186, 92, .7); outline-offset: 1px; }
 .sx-block-severe { margin: 12px 0; padding: 10px 12px; border-left: 3px solid #e5484d; background: rgba(229, 72, 77, .1); border-radius: 8px; }
 .sx-block-severe a, .sx-block .sx-hint a { color: #f6c76b; text-decoration: underline; }
+
+/* ------------------------------------------------ simple view: next step */
+.sx-lower.is-simple { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.sx-guide { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 8px; border-color: #3a2f1a; background: linear-gradient(180deg, rgba(231, 183, 95, .06), transparent 70%), var(--sx-panel); }
+.sx-guide h3 { margin: 0; font-size: 15px; font-weight: 700; }
+.sx-guide-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--sx-dim); }
+.sx-guide-steps li { display: inline-flex; align-items: center; gap: 6px; }
+.sx-guide-steps li.is-now { color: var(--sx-gold); font-weight: 600; }
+.sx-guide-steps li.is-done { color: var(--sx-good); }
+.sx-guide-num { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; border: 1px solid currentColor; }
+.sx-guide-num svg { width: 12px; height: 12px; }
+.sx-guide-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
+.sx-scene-step { display: block; font-size: 11px; color: var(--sx-gold); margin-top: 2px; }
+.sx-scene-step.is-done { color: var(--sx-good); }
+.sx-mode-btn { min-height: 32px; padding: 0 12px; font-size: 12px; }
+@media (max-width: 860px) {
+  .sx-lower.is-simple { grid-template-columns: minmax(0, 1fr); }
+  .sx-guide { order: -1; }
+  .sx-guide-actions .sx-btn { flex: 1 1 auto; }
+}
+@media (max-width: 520px) {
+  /* The next-step card sits right under the video on phones. */
+  .sx-top-next { display: none !important; }
+  .sx-top-actions .sx-mode-btn { width: auto; padding: 0 10px; font-size: 12px; }
+}
+.sx-still-badge { position: absolute; left: 12px; bottom: 14px; z-index: 3; padding: 6px 10px; border-radius: 999px; background: rgba(8, 9, 11, .82); border: 1px solid #5a4724; color: var(--sx-gold); font-size: 12px; font-weight: 600; }

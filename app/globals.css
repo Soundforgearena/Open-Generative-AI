@@ -785,6 +785,30 @@ button {
   gap: 14px;
 }
 
+.cinex-create-steps {
+  margin: 0 0 14px;
+  color: var(--cinex-muted);
+  max-width: 60ch;
+}
+
+.cinex-more-options {
+  display: grid;
+  gap: 14px;
+  padding: 12px 14px;
+  border: 1px solid rgba(239, 204, 130, 0.2);
+  border-radius: 8px;
+}
+
+.cinex-more-options > summary {
+  cursor: pointer;
+  color: var(--cinex-muted);
+  font-weight: 600;
+}
+
+.cinex-more-options[open] > summary {
+  margin-bottom: 4px;
+}
+
 .cinex-tier-picker {
   margin: 0;
   padding: 0;

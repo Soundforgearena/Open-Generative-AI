@@ -9,10 +9,13 @@ import { demoModeEnabled } from '@/lib/demo-mode';
 import { createStoryboard } from '@/lib/storyboard';
 import { validateProjectInput } from '@/lib/validation';
 import AskAiDirectorButton from './AskAiDirectorButton';
+import { titleFromIdea } from '@/lib/studio/title-from-idea';
 import VideoTierPicker from './VideoTierPicker';
 
 const STYLES = ['Cinematic', 'Neo-noir', 'Documentary', 'Music video', 'Animation', 'Commercial'];
 const RATIOS = ['16:9', '9:16', '4:3', '1:1', '2.39:1'];
+const RATIO_LABEL = { '16:9': '16:9 · wide (YouTube, TV)', '9:16': '9:16 · tall (TikTok, Reels, Shorts)', '4:3': '4:3 · classic', '1:1': '1:1 · square', '2.39:1': '2.39:1 · cinema' };
+
 const DURATIONS = [15, 30, 60, 120];
 
 export default function DemoProjectBuilder({ sourceType = 'idea', template, onCreated }) {
@@ -65,10 +68,13 @@ export default function DemoProjectBuilder({ sourceType = 'idea', template, onCr
     ].filter(Boolean).join('\n');
   }
 
+  // The title is optional: without one, the first words of the idea name it.
+  const effective = () => ({ ...values, title: values.title.trim() || titleFromIdea(values.sourceText) });
+
   function askPlan(event) {
     event.preventDefault();
     if (saving || planning) return;
-    const nextErrors = validateProjectInput(values);
+    const nextErrors = validateProjectInput(effective());
     setErrors(nextErrors);
     setMessage('');
     setNeedsCredits(false);
@@ -85,7 +91,7 @@ export default function DemoProjectBuilder({ sourceType = 'idea', template, onCr
       if (!plan?.scenes?.length) throw new Error('The Director could not plan this one. You were not charged. Try adding more detail.');
       const result = await createProject({
         lane: 'episode',
-        title: values.title,
+        title: values.title.trim() || plan.creative_title || titleFromIdea(values.sourceText),
         video_tier: values.videoTier,
         plan: {
           ...plan,
@@ -123,6 +129,7 @@ export default function DemoProjectBuilder({ sourceType = 'idea', template, onCr
   }, [template]);
 
   const sourceLabel = sourceType === 'script' ? 'Script' : sourceType === 'story' ? 'Story / prompt' : sourceType === 'template' ? 'Template prompt' : 'Idea';
+  const ideaLabel = sourceType === 'idea' || sourceType === 'template' ? 'What is your video about?' : sourceLabel;
 
   function updateValue(event) {
     const { name, value } = event.target;
@@ -134,7 +141,8 @@ export default function DemoProjectBuilder({ sourceType = 'idea', template, onCr
   async function createProjectDraft(event) {
     event.preventDefault();
     if (saving) return;
-    const nextErrors = validateProjectInput(values);
+    const filled = effective();
+    const nextErrors = validateProjectInput(filled);
     setErrors(nextErrors);
     setMessage('');
     if (Object.keys(nextErrors).length) return;
@@ -143,14 +151,14 @@ export default function DemoProjectBuilder({ sourceType = 'idea', template, onCr
     try {
       let nextProject;
       if (demoModeEnabled) {
-        nextProject = createDemoProject({ ...values, sourceType, scenes });
+        nextProject = createDemoProject({ ...filled, sourceType, scenes });
       } else {
         const result = await createProject({
           lane: 'episode',
-          title: values.title,
+          title: filled.title,
           video_tier: values.videoTier,
           plan: {
-            creative_title: values.title,
+            creative_title: filled.title,
             logline: values.sourceText,
             visual_identity: { style: values.style, aspect_ratio: values.aspectRatio, duration: values.duration },
             scenes: scenes.map((scene) => ({
@@ -163,7 +171,7 @@ export default function DemoProjectBuilder({ sourceType = 'idea', template, onCr
             })),
           },
         });
-        nextProject = { ...values, sourceType, id: result.project_id, scenes };
+        nextProject = { ...filled, sourceType, id: result.project_id, scenes };
       }
       setProject(nextProject);
       setMessage('Draft saved. Review the shot plan before generation.');
@@ -187,23 +195,34 @@ export default function DemoProjectBuilder({ sourceType = 'idea', template, onCr
       <form className="cinex-workflow-form" onSubmit={createProjectDraft} noValidate>
         {template && <div className="cinex-selected-template">Template selected: <strong>{template.title}</strong></div>}
         <label>
-          Project title
-          <input name="title" value={values.title} onChange={updateValue} placeholder="Midnight Signal" required />
-          {errors.title && <span className="cinex-form-error">{errors.title}</span>}
-          <AskAiDirectorButton fieldType="title" value={values.title} context={{ sourceType, style: values.style, duration: values.duration }} onApply={(suggestion) => setValues((current) => ({ ...current, title: suggestion.split('\n')[0] }))} />
-        </label>
-        <label>
-          {sourceLabel}
-          <textarea name="sourceText" value={values.sourceText} onChange={updateValue} rows={sourceType === 'script' ? 10 : 6} placeholder="Describe the story, world, or script..." required />
+          {ideaLabel}
+          <textarea name="sourceText" value={values.sourceText} onChange={updateValue} rows={sourceType === 'script' ? 10 : 5} placeholder="A sentence or two is enough. Example: Two sisters find a hidden letter that changes everything they knew about their father. You can also paste a whole story or script." required />
           {errors.sourceText && <span className="cinex-form-error">{errors.sourceText}</span>}
           <AskAiDirectorButton fieldType={sourceType === 'script' ? 'script' : sourceType === 'idea' ? 'idea' : 'story'} value={values.sourceText} context={{ sourceType, genre: values.style, duration: values.duration, style: values.style }} onApply={(suggestion) => setValues((current) => ({ ...current, sourceText: suggestion }))} />
         </label>
-        <label>
-          Visual notes <span className="cinex-form-optional">Optional</span>
-          <textarea name="notes" value={values.notes} onChange={updateValue} rows={3} placeholder="Lighting, camera movement, or references..." />
-          <AskAiDirectorButton fieldType="visualNotes" value={values.notes} context={{ sourceType, style: values.style, duration: values.duration }} onApply={(suggestion) => setValues((current) => ({ ...current, notes: suggestion }))} />
-        </label>
         <div className="cinex-form-grid">
+          <label>
+            Shape
+            <select name="aspectRatio" value={values.aspectRatio} onChange={updateValue}>
+              {RATIOS.map((ratio) => <option key={ratio} value={ratio}>{RATIO_LABEL[ratio] || ratio}</option>)}
+            </select>
+          </label>
+          <label>
+            Length
+            <select name="duration" value={values.duration} onChange={updateValue}>
+              {DURATIONS.map((duration) => <option key={duration} value={duration}>{duration < 60 ? `${duration} seconds` : `${duration / 60} minute${duration > 60 ? 's' : ''}`}</option>)}
+            </select>
+          </label>
+        </div>
+        <VideoTierPicker value={values.videoTier} onChange={(videoTier) => setValues((current) => ({ ...current, videoTier }))} />
+        <details className="cinex-more-options">
+          <summary>More options (title, style, visual notes)</summary>
+          <label>
+            Project title <span className="cinex-form-optional">Optional</span>
+            <input name="title" value={values.title} onChange={updateValue} placeholder={titleFromIdea(values.sourceText) || 'Midnight Signal'} />
+            {errors.title && <span className="cinex-form-error">{errors.title}</span>}
+            <AskAiDirectorButton fieldType="title" value={values.title} context={{ sourceType, style: values.style, duration: values.duration }} onApply={(suggestion) => setValues((current) => ({ ...current, title: suggestion.split('\n')[0] }))} />
+          </label>
           <label>
             Visual style
             <select name="style" value={values.style} onChange={updateValue}>
@@ -211,19 +230,11 @@ export default function DemoProjectBuilder({ sourceType = 'idea', template, onCr
             </select>
           </label>
           <label>
-            Aspect ratio
-            <select name="aspectRatio" value={values.aspectRatio} onChange={updateValue}>
-              {RATIOS.map((ratio) => <option key={ratio}>{ratio}</option>)}
-            </select>
+            Visual notes <span className="cinex-form-optional">Optional</span>
+            <textarea name="notes" value={values.notes} onChange={updateValue} rows={3} placeholder="Lighting, camera movement, or references..." />
+            <AskAiDirectorButton fieldType="visualNotes" value={values.notes} context={{ sourceType, style: values.style, duration: values.duration }} onApply={(suggestion) => setValues((current) => ({ ...current, notes: suggestion }))} />
           </label>
-          <label>
-            Target duration
-            <select name="duration" value={values.duration} onChange={updateValue}>
-              {DURATIONS.map((duration) => <option key={duration} value={duration}>{duration} seconds</option>)}
-            </select>
-          </label>
-        </div>
-        <VideoTierPicker value={values.videoTier} onChange={(videoTier) => setValues((current) => ({ ...current, videoTier }))} />
+        </details>
         {demoModeEnabled ? (
           <button type="submit" className="cinex-route-primary" disabled={saving}>
             {saving ? 'Saving draft...' : 'Save draft and build shot plan'}
@@ -231,17 +242,17 @@ export default function DemoProjectBuilder({ sourceType = 'idea', template, onCr
         ) : (
           <div className="cinex-plan-actions">
             <button type="button" className="cinex-route-primary" disabled={saving || planning} onClick={askPlan}>
-              {planning ? 'The Director is planning...' : `Plan with the AI Director${planPrice ? ` · about ${planPrice.typical_credits} credits` : ''}`}
+              {planning ? 'The Director is planning...' : `Plan my scenes${planPrice ? ` · about ${planPrice.typical_credits} credits` : ''}`}
             </button>
             <button type="submit" className="cinex-route-secondary-link" disabled={saving || planning}>
-              {saving ? 'Saving draft...' : 'Or save a basic draft (free)'}
+              {saving ? 'Saving draft...' : 'Or start with a basic plan (free)'}
             </button>
           </div>
         )}
         {confirmPlan && !demoModeEnabled && (
           <div className="cinex-plan-confirm" role="dialog" aria-label="Confirm AI Director plan">
-            <strong>Let the AI Director plan your episode?</strong>
-            <span>It decides how viewers should feel, then builds every scene: emotion, camera, light, cast, places and readable signs. Usually about {planPrice?.typical_credits ?? 10} credits, never more than {planPrice?.max_credits ?? 23} (1 credit = $0.01), paid with purchased credits. If it fails, you are not charged.</span>
+            <strong>Let the AI Director plan your scenes?</strong>
+            <span>It turns your idea into a list of short scenes, each one described and ready to make. Usually about {planPrice?.typical_credits ?? 10} credits, never more than {planPrice?.max_credits ?? 23} (1 credit = $0.01), paid with purchased credits. If it fails, you are not charged.</span>
             {Number.isFinite(paidAvailable) && !pricing?.at_cost && <span>Your purchased credits: {paidAvailable}</span>}
             {!canAffordPlan && <span className="cinex-form-error">You need at least {planPrice.max_credits} purchased credits. <Link href="/account?buy=1">Buy credits</Link></span>}
             <div className="cinex-plan-actions">
