@@ -143,3 +143,39 @@ test('when only the writing is wrong, the frame itself is edited to fix the lett
     globalThis.fetch = realFetch;
   }
 });
+
+test('the lettering fix is quoted up front and charged only when it runs', async () => {
+  const { LETTERING_FIX_CREDITS } = await import('../lib/music/likeness.js');
+  assert.equal(LETTERING_FIX_CREDITS, 5);
+  const job = read('lib/generation/still-job.js');
+  assert.match(job, /lettering_fix_credits: LETTERING_FIX_CREDITS/);
+  assert.match(job, /max_credits: q\.credits \+ LETTERING_FIX_CREDITS/);
+  assert.match(job, /Number\(body\.confirmed_max_credits\) < maxCredits/);
+  assert.match(job, /p_max_reservation_credits: maxCredits/);
+  assert.match(job, /const charged = q\.credits \+ \(letteringFixed \? LETTERING_FIX_CREDITS : 0\)/);
+  assert.match(job, /p_settled_credits: charged/);
+  // Revenue is recognized from credits_reserved, which ends as the real charge.
+  assert.match(job, /credits_reserved: q\.credits,/);
+  assert.match(job, /credits_reserved: charged \}/);
+  const studio = read('components/studio/Studio.js');
+  assert.match(studio, /const most = Number\(q\.credits_required\) \+ fix/);
+  assert.match(studio, /charged only if its sign lettering has to be corrected/);
+});
+
+test('makeStill reports when the lettering edit was used', async () => {
+  const realFetch = globalThis.fetch;
+  process.env.MUAPI_POLL_MS = '1';
+  try {
+    fakeMuapi();
+    let calls = 0; let fixed = 0;
+    await makeStill({ base: 'https://m', apiKey: 'k', scenePrompt: 'x', aspectRatio: '16:9', onLetteringFix: () => { fixed += 1; },
+      check: async () => (++calls > 3 ? { ok: true } : { ok: false, textOk: false, malformed: false, textIssue: 'OBHI' }) });
+    assert.equal(fixed, 1);
+    fakeMuapi();
+    fixed = 0;
+    await makeStill({ base: 'https://m', apiKey: 'k', scenePrompt: 'x', aspectRatio: '16:9', onLetteringFix: () => { fixed += 1; }, check: async () => ({ ok: true }) });
+    assert.equal(fixed, 0);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

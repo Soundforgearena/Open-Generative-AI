@@ -1040,7 +1040,11 @@ function StudioWorkspace() {
   async function quoteScene(s) {
     if (!s.keyframe_approved) {
       const q = await quoteGeneration(stillPayload(s));
-      return { step: 'still', still: Number(q.credits_required), video: 0, lip: 0, total: Number(q.credits_required), list: Number(q.list_credits || q.credits_required), plan: q.plan_code || null };
+      // The most a still can cost: itself plus the sign-lettering fix, which
+      // is only charged when it is needed.
+      const fix = Number(q.lettering_fix_credits) || 0;
+      const most = Number(q.credits_required) + fix;
+      return { step: 'still', still: most, fix, video: 0, lip: 0, total: most, list: Number(q.list_credits || q.credits_required) + fix, plan: q.plan_code || null };
     }
     const q = await quoteGeneration(payloadFor(s));
     const video = Number(q.credits_required);
@@ -2192,6 +2196,9 @@ function StudioWorkspace() {
               <div><dt>Maximum debit</dt><dd>{genDialog.scope === 'all' ? genDialog.all.total : genDialog.total} credits{atCost ? ' (at cost)' : ''}</dd></div>
               <div><dt>Your balance</dt><dd>{credits ?? '—'} credits</dd></div>
               {genDialog.step !== 'still' && <div><dt>Model</dt><dd>{videoOption?.label}</dd></div>}
+              {genDialog.step === 'still' && (genDialog.parts?.[scene?.id]?.fix > 0) && (
+                <div><dt>Sign fix</dt><dd>Included in the maximum: +{genDialog.parts[scene.id].fix} credits per still, charged only if its sign lettering has to be corrected</dd></div>
+              )}
               {genDialog.step !== 'still' && (genDialog.scope === 'all' ? genDialog.all.performed > 0 : genDialog.parts?.[scene?.id]?.perform) && (
                 <div><dt>Sung performances</dt><dd>{genDialog.scope === 'all' ? `${genDialog.all.performed} scenes · lip sync included` : 'Lip sync included'}</dd></div>
               )}
