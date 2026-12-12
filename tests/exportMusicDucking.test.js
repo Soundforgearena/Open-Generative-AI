@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { buildFilterGraph, DUCKING, LOUDNESS } from '../lib/exports/render-video.js';
+import { buildFilterGraph, DUCKING, LOUDNESS, VOICE_LOUDNESS, MUSIC_BED_LOUDNESS, LIMITER } from '../lib/exports/render-video.js';
 
 const clips = [
   { duration: 3, hasAudio: true },
@@ -14,9 +14,11 @@ const size = { width: 320, height: 180 };
 
 test('episodes keep scene sound and duck the music under it', () => {
   const graph = buildFilterGraph({ clips, size, soundtrackIndex: 3, silenceIndexes: { 1: 2 }, watermark: false, audioMix: 'duck' });
-  assert.match(graph, /\[clipaudio\]asplit=2\[voice\]\[key\]/);
+  const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  assert.match(graph, new RegExp(`\\[clipaudio\\]${esc(VOICE_LOUDNESS)},asplit=2\\[voice\\]\\[key\\]`));
+  assert.match(graph, new RegExp(`${esc(MUSIC_BED_LOUDNESS)}\\[bed\\]`));
   assert.match(graph, new RegExp(`\\[bed\\]\\[key\\]sidechaincompress=${DUCKING}\\[ducked\\]`));
-  assert.match(graph, /\[voice\]\[ducked\]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14/);
+  assert.match(graph, new RegExp(`\\[voice\\]\\[ducked\\]amix=inputs=2:duration=first:normalize=0,${esc(LIMITER)}\\[aout\\]`));
   assert.doesNotMatch(graph, /anullsink/);
 });
 
@@ -41,9 +43,9 @@ test('real ffmpeg render: music dips while a scene speaks, then returns', { skip
     const f = (name) => path.join(dir, name);
     const ff = (...args) => execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...args]);
     ff('-f', 'lavfi', '-i', 'color=c=blue:s=320x180:d=3:r=24', '-f', 'lavfi', '-i', 'sine=frequency=1000:sample_rate=48000:d=3',
-      '-filter:a', 'volume=0.1', '-shortest', '-c:v', 'libx264', '-c:a', 'aac', f('speak.mp4'));
+      '-filter:a', 'volume=0.03', '-shortest', '-c:v', 'libx264', '-c:a', 'aac', f('speak.mp4'));
     ff('-f', 'lavfi', '-i', 'color=c=red:s=320x180:d=3:r=24', '-c:v', 'libx264', '-an', f('quiet.mp4'));
-    ff('-f', 'lavfi', '-i', 'sine=frequency=110:sample_rate=48000:d=8', '-filter:a', 'volume=0.5', f('music.wav'));
+    ff('-f', 'lavfi', '-i', 'sine=frequency=110:sample_rate=48000:d=8', '-filter:a', 'volume=0.9', f('music.wav'));
     const graph = buildFilterGraph({ clips, size, soundtrackIndex: 3, silenceIndexes: { 1: 2 }, watermark: false, audioMix: 'duck' });
     ff('-i', f('speak.mp4'), '-i', f('quiet.mp4'), '-f', 'lavfi', '-t', '3', '-i', 'anullsrc=r=48000:cl=stereo', '-i', f('music.wav'),
       '-filter_complex', graph, '-map', '[vout]', '-map', '[aout]', '-c:v', 'libx264', '-c:a', 'aac', f('out.mp4'));
@@ -60,7 +62,13 @@ test('real ffmpeg render: music dips while a scene speaks, then returns', { skip
     // The speaking scene's own sound is still in the mix.
     const speech = spawnSync('ffmpeg', ['-hide_banner', '-ss', '1', '-t', '1.5', '-i', f('out.mp4'),
       '-af', 'highpass=f=800,volumedetect', '-f', 'null', '-'], { encoding: 'utf8' }).stderr;
-    assert.ok(Number(/mean_volume: (-?[\d.]+) dB/.exec(speech)[1]) > -30);
+    const speechLevel = Number(/mean_volume: (-?[\d.]+) dB/.exec(speech)[1]);
+    assert.ok(speechLevel > -30);
+    // A quiet take and a loud master: the voice still sits well above the music.
+    t.diagnostic(`voice ${(speechLevel - duringSpeech).toFixed(1)} dB over the music while speaking`);
+    assert.ok(speechLevel - duringSpeech >= 12, `voice only ${(speechLevel - duringSpeech).toFixed(1)} dB over music`);
+    // With nobody speaking the bed stays a bed, not a full-level master.
+    assert.ok(afterSpeech < -18, `music bed at ${afterSpeech} dB`);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
