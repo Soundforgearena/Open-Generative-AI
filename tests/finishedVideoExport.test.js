@@ -26,7 +26,7 @@ test('clean render has no watermark at all', () => {
   assert.match(graph, /\[base\]format=yuv420p\[vout\]/);
 });
 
-test('soundtrack replaces clip audio and fades out at the end', () => {
+test('music-video soundtrack replaces clip audio and fades out at the end', () => {
   const graph = buildFilterGraph({ clips, size: { width: 1280, height: 720 }, soundtrackIndex: 3, logoIndex: 4, wordmarkIndex: 5, silenceIndexes: { 1: 2 } });
   assert.match(graph, /\[3:a\].*atrim=duration=13\.000,afade=t=out/);
   assert.match(graph, /\[clipaudio\]anullsink/);

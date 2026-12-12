@@ -161,7 +161,9 @@ export async function POST(request) {
   try {
     // Takes kept in our storage are read through short-lived signed links.
     const readable = takes.map((t) => ({ ...t, url: resolveMedia(t.url, { expiresIn: PROVIDER_TTL_SECONDS }) }));
-    rendered = await renderFinishedVideo({ takes: readable, soundtrackUrl, watermark: !clean });
+    // Episodes keep each scene's own sound (dialogue) and duck the music under
+    // it; music videos use the song as the whole soundtrack.
+    rendered = await renderFinishedVideo({ takes: readable, soundtrackUrl, watermark: !clean, audioMix: project.lane === 'music_video' ? 'replace' : 'duck' });
   } catch (err) {
     if (reservation) {
       const released = await callRpc('release_reservation_v2', { p_reservation_id: reservation.id, p_reason: 'export_failed' });
