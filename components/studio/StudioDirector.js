@@ -6,6 +6,7 @@ import { requestDirectorAssist } from '@/lib/cinexvideo-client';
 import Link from 'next/link';
 import { demoModeEnabled } from '@/lib/demo-mode';
 import { maxDirectorCredits, typicalDirectorCredits } from '@/lib/billing/director-pricing';
+import { DIRECTOR_DEFAULT_MODEL } from '@/lib/openai-models';
 import { getDirectorPricing } from '@/lib/cinexvideo-client';
 import { createStaleGuard } from '@/lib/studio/async-guard';
 import { createActionLock } from '@/lib/studio/action-lock';
@@ -14,7 +15,7 @@ import { parseShotDirection } from '@/lib/studio/studio-model';
 import { EMOTIONS } from '@/lib/director/emotion';
 
 // Shown until the live price list loads (default model).
-const FALLBACK = { max_credits: maxDirectorCredits('assist', 'gpt-5'), typical_credits: typicalDirectorCredits('assist', 'gpt-5') };
+const FALLBACK = { max_credits: maxDirectorCredits('assist', DIRECTOR_DEFAULT_MODEL), typical_credits: typicalDirectorCredits('assist', DIRECTOR_DEFAULT_MODEL) };
 const usd = (credits) => `$${(credits / 100).toFixed(2)}`;
 
 const ACTIONS = [
