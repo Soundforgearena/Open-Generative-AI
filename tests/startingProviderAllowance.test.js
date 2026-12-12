@@ -87,16 +87,43 @@ test('existing 85% utilization queue behavior is unchanged', () => {
   }).decision, 'blocked');
 });
 
-test('any positive real revenue removes the allowance, preserving exactly the old 35% calculation', () => {
-  for (const trailingRevenueCents of [1, 100, 1000, 10000]) {
+test('the allowance is a floor: small real revenue never shrinks the cap below it', () => {
+  for (const trailingRevenueCents of [1, 100, 1000]) {
+    const result = evaluate({ trailingRevenueCents, startingProviderAllowanceCents: 500 });
+    assert.equal(result.capacity.capCents, 500);
+  }
+  // Above the floor the old 35% calculation applies unchanged.
+  for (const trailingRevenueCents of [10000, 100000]) {
     const baseline = evaluate({ trailingRevenueCents });
     const withAllowance = evaluate({ trailingRevenueCents, startingProviderAllowanceCents: 500 });
     assert.deepEqual(withAllowance, baseline);
     assert.equal(withAllowance.capacity.capCents, Math.round(trailingRevenueCents * 0.35));
   }
+  // Without an allowance, small revenue still gives exactly 35%.
+  assert.equal(evaluate({ trailingRevenueCents: 100, requestedCents: 36 }).decision, 'blocked');
   assert.equal(evaluate({
-    trailingRevenueCents: 100, startingProviderAllowanceCents: 500, requestedCents: 36,
+    trailingRevenueCents: 100, startingProviderAllowanceCents: 500, requestedCents: 501,
   }).decision, 'blocked');
+});
+
+test('real paid money counts toward the cap before credits are consumed', async (t) => {
+  setAllowance(t, undefined);
+  const signals = await loadRuntimeSafetySignals({
+    userId: 'u', requestedCredits: 236,
+    selectRowsFn: async (table) => {
+      if (table === 'payment_records') {
+        return [
+          { provider: 'stripe', status: 'completed', amount_cents: 1000, settled_amount_cents: 1000, fee_cents: 59, credits: 1000 },
+          { provider: 'stripe', status: 'completed', amount_cents: 2500, settled_amount_cents: 2500, fee_cents: 103, credits: 2550, refunded_credits: 2550 },
+          { provider: 'stripe_test', status: 'completed', amount_cents: 10000, fee_cents: 10000, credits: 10800 },
+        ];
+      }
+      return [];
+    },
+  });
+  assert.equal(signals.exposure.trailingRevenueCents, 941);
+  assert.equal(evaluateProviderExposure(signals.exposure).capacity.capCents, 329);
+  assert.equal(evaluateProviderExposure(signals.exposure).decision, 'allowed');
 });
 
 test('runtime loads only server environment and subtracts all outstanding reservations', async (t) => {
@@ -123,7 +150,10 @@ test('runtime loads only server environment and subtracts all outstanding reserv
   assert.deepEqual(calls.find(c => c.table === 'revenue_events').filters, {
     created_at: 'gte.2026-09-13T12:00:00.000Z',
   });
-  assert.equal(calls.length, 5);
+  assert.deepEqual(calls.find(c => c.table === 'payment_records').filters, {
+    provider: 'eq.stripe', status: 'eq.completed', created_at: 'gte.2026-09-13T12:00:00.000Z',
+  });
+  assert.equal(calls.length, 6);
 });
 
 test('runtime defaults and malformed environment values fail closed despite caller overrides', async (t) => {

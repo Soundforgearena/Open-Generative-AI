@@ -5,6 +5,7 @@ const {
   reservedCreditsLastHour,
   countChargebacks,
   trailingRevenueCents,
+  trailingPaidRevenueCents,
   outstandingReservedCreditsUsdCents,
   requestedCreditsToUsdCents,
 } = require('../lib/billing/runtime-safety-signals.js');
@@ -43,6 +44,15 @@ test('runtime safety computes trailing revenue and reserved exposure in cents', 
     325
   );
   assert.equal(requestedCreditsToUsdCents(450), 450);
+});
+
+test('paid revenue counts only completed live Stripe money, net of fees and reversals', () => {
+  assert.equal(trailingPaidRevenueCents([
+    { provider: 'stripe', status: 'completed', settled_amount_cents: 1000, fee_cents: 59, credits: 1000, refunded_credits: 500 },
+    { provider: 'stripe', status: 'refunded', settled_amount_cents: 1000, fee_cents: 0, credits: 1000 },
+    { provider: 'stripe_test', status: 'completed', amount_cents: 1000, fee_cents: 0, credits: 1000 },
+    { provider: 'stripe', status: 'completed', amount_cents: 500, credits: 0 },
+  ]), 471);
 });
 
 test('exports produce real launchable artifacts', () => {

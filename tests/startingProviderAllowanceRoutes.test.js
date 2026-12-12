@@ -16,7 +16,7 @@ const source = await readFile(new URL('../app/api/generate/route.js', import.met
 
 // Execute the real route body with real billing helpers and isolated I/O. No
 // server, credentials, database, or provider network calls are used by this test.
-function routeHarness({ credits, used = 0, revenue = 0, chargeback = false, superAdmin = false, prior = false, dbLimit = false }) {
+function routeHarness({ credits, used = 0, revenue = 0, paid = 0, chargeback = false, superAdmin = false, prior = false, dbLimit = false }) {
   const reservations = [];
   const unexpected = () => { throw new Error('Unexpected I/O in isolated route test'); };
   const dependencies = {
@@ -37,6 +37,7 @@ function routeHarness({ credits, used = 0, revenue = 0, chargeback = false, supe
     },
     selectRows: async (table, filters) => {
       if (table === 'revenue_events') return [{ net_cents: revenue }];
+      if (table === 'payment_records') return paid ? [{ provider: 'stripe', status: 'completed', settled_amount_cents: paid, fee_cents: 0, credits: paid }] : [];
       if (table === 'refund_records') return chargeback ? [{ kind: 'dispute_created' }] : [];
       if (table === 'credit_reservations') {
         return filters.user_id ? [] : [{ max_reservation_credits: used }];
@@ -111,8 +112,12 @@ for (const scenario of [
   { name: 'remaining partial allowance', allowance: '500', used: 300, credits: 200, allowed: true },
   { name: 'partial allowance exceeded', allowance: '500', used: 300, credits: 201, allowed: false },
   { name: 'near-limit remains queued', allowance: '500', used: 425, credits: 1, allowed: false },
-  { name: 'first real revenue removes allowance', allowance: '500', revenue: 100, credits: 36, allowed: false },
-  { name: '35% revenue boundary unchanged', allowance: '500', revenue: 100, credits: 35, allowed: true },
+  { name: 'small real revenue keeps the allowance floor', allowance: '500', revenue: 100, credits: 500, allowed: true },
+  { name: 'floor still caps small revenue at $5', allowance: '500', revenue: 100, credits: 501, allowed: false },
+  { name: '35% revenue boundary unchanged without allowance', revenue: 100, credits: 35, allowed: true },
+  { name: '35% revenue boundary blocks above it', revenue: 100, credits: 36, allowed: false },
+  { name: 'paid money counts before it is spent', paid: 10000, credits: 3501, allowed: false },
+  { name: 'paid money cap allows 35% in flight', paid: 10000, credits: 2900, allowed: true },
   { name: 'at-cost preflight also shares the guard', allowance: '500', credits: 100, superAdmin: true, allowed: true },
 ]) {
   test(`preflight and actual generation agree: ${scenario.name}`, async (t) => {
@@ -137,7 +142,10 @@ for (const scenario of [
       assert.equal(route.reservations[0].args.p_paid_only, Boolean(scenario.superAdmin));
       assert.equal(route.reservations[0].args.p_credit_usd_cents, CREDIT_USD_VALUE_CENTS);
       // The server-computed cap, never a request field, reaches the database.
-      const expectedCap = scenario.revenue ? Math.round(scenario.revenue * 0.35) : Math.min(500, Number(scenario.allowance) || 0);
+      const expectedCap = Math.max(
+        Math.round(Math.max(scenario.revenue || 0, scenario.paid || 0) * 0.35),
+        Math.min(500, Number(scenario.allowance) || 0)
+      );
       assert.equal(route.reservations[0].args.p_exposure_cap_cents, expectedCap);
       assert.equal(route.reservations[0].args.p_idempotency_key, 'test-idempotency-key');
       assert.equal((await actual.json()).job_id, 'existing-job');
