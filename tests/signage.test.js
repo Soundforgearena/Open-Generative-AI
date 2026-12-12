@@ -33,10 +33,11 @@ test('every prompt path carries the real-writing rule (music videos and episodes
   assert.match(beatDancePrompt({ scenePrompt: 'x'.repeat(5000) }), /writing stay exactly as in the first frame/);
 });
 
-function fakeMuapi() {
+function fakeMuapi(prompts = []) {
   let n = 0;
-  globalThis.fetch = async (url) => {
+  globalThis.fetch = async (url, init) => {
     if (String(url).includes('/predictions/')) return new Response(JSON.stringify({ status: 'completed', outputs: [`https://cdn/x${n}.jpg`] }));
+    try { prompts.push(JSON.parse(init?.body || '{}').prompt || ''); } catch { prompts.push(''); }
     n += 1;
     return new Response(JSON.stringify({ request_id: `r${n}` }));
   };
@@ -73,4 +74,29 @@ test('checks, refunds and the Director all enforce real writing', () => {
   assert.match(read('lib/director-actions.js'), /correctly spelled and makes sense/);
   assert.match(read('app/api/projects/[id]/route.js'), /next\.sign_text/);
   assert.match(read('components/studio/Studio.js'), /Words on signs/);
+});
+
+test('writing that fails twice gets a third try with no writing at all', async () => {
+  const realFetch = globalThis.fetch;
+  process.env.MUAPI_POLL_MS = '1';
+  try {
+    const prompts = [];
+    fakeMuapi(prompts);
+    let calls = 0;
+    const url = await makeStill({ base: 'https://m', apiKey: 'k', scenePrompt: stillPrompt('a midnight alley'), aspectRatio: '16:9',
+      check: async () => (++calls > 2 ? { ok: true } : { ok: false, textOk: false, textIssue: 'PHMRRNMCY' }) });
+    assert.ok(url);
+    assert.equal(calls, 3);
+    assert.match(prompts[1], /PHARMACY/);
+    assert.match(prompts[2], /show no writing anywhere/);
+    assert.doesNotMatch(prompts[2], /Writing in frame:|PHARMACY/);
+    // A face problem (not writing) still stops after two tries.
+    fakeMuapi();
+    let faceCalls = 0;
+    await assert.rejects(makeStill({ base: 'https://m', apiKey: 'k', scenePrompt: 'x', aspectRatio: '16:9',
+      check: async () => { faceCalls += 1; return { ok: false, textOk: true, reason: 'extra finger' }; } }), StillQualityError);
+    assert.equal(faceCalls, 2);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });
