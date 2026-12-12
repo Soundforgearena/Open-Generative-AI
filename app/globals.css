@@ -785,7 +785,6 @@ button {
   gap: 14px;
 }
 
-<<<<<<< HEAD
 .cinex-create-steps {
   margin: 0 0 14px;
   color: var(--cinex-muted);
@@ -808,7 +807,8 @@ button {
 
 .cinex-more-options[open] > summary {
   margin-bottom: 4px;
-=======
+}
+
 .cinex-tier-picker {
   margin: 0;
   padding: 0;
@@ -863,7 +863,6 @@ button {
   .cinex-tier-options {
     grid-template-columns: 1fr;
   }
->>>>>>> origin/main
 }
 
 .cinex-form-optional {
