@@ -21,7 +21,7 @@ test('the default models have rate cards, so Director prices are not guessed', (
 });
 
 test('no code path still defaults to a retired model', async () => {
-  for (const path of ['app/api/director/route.js', 'app/api/pricing/route.js', 'lib/moderation/alternative.js', 'components/studio/StudioDirector.js']) {
+  for (const path of ['app/api/director/route.js', 'app/api/pricing/route.js', 'lib/moderation/alternative.js', 'components/studio/StudioDirector.js', 'lib/music/likeness.js']) {
     const src = await readFile(new URL(`../${path}`, import.meta.url), 'utf8');
     assert.doesNotMatch(src, /\|\| 'gpt-5(-mini)?'/, path);
     assert.doesNotMatch(src, /\('assist', 'gpt-5'\)/, path);
