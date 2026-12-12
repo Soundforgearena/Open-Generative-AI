@@ -11,7 +11,7 @@ import {
 import { canWrite } from '../../../lib/studio/access.js';
 import { resolveInputMedia } from '../../../lib/storage/media.js';
 import { AT_COST_POLICY, atCostCredits, isAtCostUser } from '../../../lib/billing/at-cost.js';
-import { providerCostCents } from '../../../lib/billing/provider-pricing.js';
+import { providerCostCents, speaksDialogue } from '../../../lib/billing/provider-pricing.js';
 import { evaluateProviderExposure } from '../../../lib/billing/provider-exposure-guard.js';
 import { CREDIT_USD_VALUE_CENTS } from '../../../lib/billing/credit-catalog.js';
 import { evaluateReservationRisk } from '../../../lib/billing/risk-policy.js';
@@ -29,7 +29,7 @@ import { runStillJob } from '../../../lib/generation/still-job.js';
 import { retryState } from '../../../lib/generation/busy-retry.js';
 import { BEAT_DANCE_MODEL, beatAspect, beatDanceFor, beatDancePrompt } from '../../../lib/music/beat-dance.js';
 import { sliceForBeatDance } from '../../../lib/music/beat-slice.js';
-import { parseShotDirection } from '../../../lib/studio/studio-model.js';
+import { dialoguePrompt, parseShotDirection } from '../../../lib/studio/studio-model.js';
 import { performWords } from '../../../lib/director/emotion.js';
 import { MOTION_MAX_MS, MOTION_MIN_MS, MOTION_MODEL, motionPrompt, sceneMotion, trimMotionClip } from '../../../lib/music/motion.js';
 
@@ -262,6 +262,15 @@ export async function POST(request) {
       }
     }
 
+    // Spoken dialogue: a still animated by image-to-video (not a sung,
+    // dance or lip-synced scene) whose saved shot settings carry a line is
+    // made with sound. Read from the stored scene, so price and payload match.
+    const plainStillTake = (fromStill || likeness) && !perform && !motion && !beat && !lipSync;
+    const speechScene = fromStill || likeness?.scene || null;
+    const spoken = plainStillTake && speaksDialogue(model) && speechScene && !speechScene.lip_sync
+      ? dialoguePrompt(parseShotDirection(speechScene.shot_direction))
+      : '';
+
     // Server-side price rule. Only active, customer-visible models are allowed.
     const rule = await selectOne(
       'model_cost_rules',
@@ -300,6 +309,7 @@ export async function POST(request) {
       durationSeconds,
       resolution,
       ruleCostCents: rule.provider_cost_cents,
+      audio: Boolean(spoken),
     // The still is paid for in step 1, so animating it adds no keyframe cost.
     }) + (likeness && !fromStill ? keyframeCents(resolution) : 0);
     const quote = await callRpc('quote_generation', {
@@ -388,7 +398,7 @@ export async function POST(request) {
     }
     // Content check before anything is charged (stills were checked when made).
     {
-      const promptText = typeof input?.prompt === 'string' ? input.prompt : '';
+      const promptText = `${typeof input?.prompt === 'string' ? input.prompt : ''}${spoken ? ` ${spoken}` : ''}`.trim();
       const verdict = await moderate({ text: promptText });
       await handleModeration(verdict, { userId: user.id, kind: 'prompt', where: `generate_${operation}`, projectId: projectId || null, sceneId: sceneId || null, prompt: promptText }, { insertRows, updateRows });
       if (!verdict.allowed) {
@@ -624,12 +634,15 @@ export async function POST(request) {
       } : (likeness || fromStill) ? {
         // Seedance 1.5 Pro (fast): most reliable image-to-video on MUAPI
         // (99.4%), keeps the still's face, composition and light.
-        prompt: (likeness ? likenessMotionPrompt(input.prompt) : `${String(input.prompt || '').slice(0, 1850)} ${SAFETY_RULE}`).slice(0, 2000),
+        // The spoken line goes last and is never cut off by the length cap.
+        prompt: spoken
+          ? `${(likeness ? likenessMotionPrompt(input.prompt) : `${String(input.prompt || '').slice(0, 1850)} ${SAFETY_RULE}`).slice(0, 1990 - spoken.length)} ${spoken}`
+          : (likeness ? likenessMotionPrompt(input.prompt) : `${String(input.prompt || '').slice(0, 1850)} ${SAFETY_RULE}`).slice(0, 2000),
         image_url: firstFrame,
         duration: durationSeconds,
         resolution: resolution === '720p' ? '720p' : '1080p',
         aspect_ratio: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'].includes(input.aspect_ratio) ? input.aspect_ratio : '16:9',
-        generate_audio: false,
+        generate_audio: Boolean(spoken),
         camera_fixed: false,
       } : lipSync ? {
         video_url: lipSync.source.output_url,

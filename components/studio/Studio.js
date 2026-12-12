@@ -43,6 +43,7 @@ import {
   SHOT_TYPES,
   buildProviderPrompt,
   continuityBetween,
+  DIALOGUE_MAX,
   formatClock,
   normalizeTags,
   orderVersions,
@@ -239,7 +240,7 @@ function StudioWorkspace() {
   const [now, setNow] = useState(() => Date.now());
   const [toast, setToast] = useState('');
   const [tab, setTab] = useState('inspector');
-  const [open, setOpen] = useState({ sync: true, faces: true, visual: true, emotion: true, camera: true, continuity: true, audio: true, generation: true });
+  const [open, setOpen] = useState({ sync: true, faces: true, visual: true, dialogue: true, emotion: true, camera: true, continuity: true, audio: true, generation: true });
   const [promptOpen, setPromptOpen] = useState(true);
   const [tagDraft, setTagDraft] = useState(null);
   const [playing, setPlaying] = useState(false);
@@ -1863,6 +1864,23 @@ function StudioWorkspace() {
                   <button type="button" className="sx-chip sx-chip-add" aria-label="Add style tag" onClick={() => { const t = window.prompt('Add a style tag'); if (t) patchVisualIdentity({ style_tags: normalizeTags([...styleTags, t]) }); }}><Icon.Plus /></button>
                 </div>
               </Section>
+
+              {project.lane !== 'music_video' && !scene?.lip_sync && (
+                <Section icon={Icon.Face} title="Dialogue" open={open.dialogue} onToggle={() => setOpen((o) => ({ ...o, dialogue: !o.dialogue }))}>
+                  <label className="sx-field" htmlFor="in-dialogue">
+                    <span className="sx-field-label">What they say</span>
+                    <textarea id="in-dialogue" className="sx-inline-input" rows={2} maxLength={DIALOGUE_MAX}
+                      value={controls.dialogue || ''}
+                      placeholder="e.g. You knew the whole time, didn't you?"
+                      onChange={(e) => patchControls({ dialogue: e.target.value })} />
+                  </label>
+                  <p className="sx-hint">
+                    {controls.dialogue?.trim()
+                      ? 'The character speaks this line with lip sync, and the take has sound. Sound costs more: the price before you animate includes it. One short line fits a shot (about 12 words for 5 seconds).'
+                      : 'Leave empty for a silent shot. Add a line and the character says it on camera, in sync.'}
+                  </p>
+                </Section>
+              )}
 
               <Section icon={Icon.Spark} title="Emotion" open={open.emotion} onToggle={() => setOpen((o) => ({ ...o, emotion: !o.emotion }))}>
                 <div className="sx-rows">
