@@ -61,6 +61,7 @@ import { demoStudioData } from '@/lib/studio/demo-studio';
 import { EMOTIONS, EMOTION_KEYS, cameraFor } from '@/lib/director/emotion';
 import { createStaleGuard } from '@/lib/studio/async-guard';
 
+const TIER_LABEL = { budget: 'Budget', standard: 'Standard', premium: 'Premium' };
 const LANE_LABEL = { music_video: 'Music Video', episode: 'Episode', short_film: 'Short Film', film: 'Short Film' };
 function FinalCutCard({ finalCut, justSaved = false }) {
   if (!finalCut) {
@@ -301,8 +302,9 @@ function StudioWorkspace() {
       return !v;
     });
   }
-  // "Looks good, make it move": approve the picture, then show the animation price.
-  const [animateAfterApprove, setAnimateAfterApprove] = useState('');
+  // "Looks good, make it move" (approve, then show the video price) and
+  // "Make a new picture" (unapprove, then show the picture price).
+  const [openAfter, setOpenAfter] = useState(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const [sceneMenu, setSceneMenu] = useState('');
   const [dragId, setDragId] = useState('');
@@ -465,7 +467,7 @@ function StudioWorkspace() {
     if (loadState !== 'ready') return;
     let seen = false;
     try { seen = window.localStorage.getItem(TOUR_KEY) === 'done'; } catch { /* private mode */ }
-    if (search.get('upload') === 'audio') { setTab('assets'); setToast('Upload your track to sync the Flight Path to your song.'); }
+    if (search.get('upload') === 'audio') { setTab('assets'); setToast('Upload your song here so your scenes can be timed to it.'); }
     if (search.get('sync') === '1') { setTab('inspector'); setToast('Your song is uploaded. Open Song Sync to time your lyrics.'); }
     if (search.get('welcome') === '1' || !seen) {
       const t = window.setTimeout(() => setTourOpen(true), 500);
@@ -1119,7 +1121,7 @@ function StudioWorkspace() {
     setSelectedId(b.sceneId);
     setTab('inspector');
     closeBlock();
-    setToast(b.target === 'photo' ? 'Choose a different photo for this person in Faces, then make the still again.' : 'Change the description for this scene, then press Generate.');
+    setToast(b.target === 'photo' ? 'Choose a different photo for this person in Faces, then make the still again.' : 'Change the description for this scene, then make the picture again.');
   }
 
   async function runStill(s, maxCredits) {
@@ -1150,7 +1152,15 @@ function StudioWorkspace() {
   }
 
   async function approveAndAnimate(id) {
-    if (await approveStill(id)) setAnimateAfterApprove(id);
+    if (await approveStill(id)) setOpenAfter({ id, approved: true });
+  }
+
+  /** Start over on a scene: a new picture first, then its new video. */
+  async function remakePicture(id) {
+    const target = scenesRef.current.find((x) => x.id === id);
+    if (!target) return;
+    if (!target.keyframe_approved) { setOpenAfter({ id, approved: false }); return; }
+    if (await approveStill(id, false)) setOpenAfter({ id, approved: false });
   }
 
   async function runLipSync(s, sourceVersionId, maxCredits) {
@@ -1211,14 +1221,14 @@ function StudioWorkspace() {
   }, [continueScene, scene?.id, scene?.prompt, genDialog, blocks.length]);
 
   useEffect(() => {
-    if (!animateAfterApprove || genDialog || genState === 'running') return;
-    if (scene?.id !== animateAfterApprove) { setAnimateAfterApprove(''); return; }
-    if (scene.keyframe_approved) {
-      setAnimateAfterApprove('');
+    if (!openAfter || genDialog || genState === 'running') return;
+    if (scene?.id !== openAfter.id) { setOpenAfter(null); return; }
+    if (Boolean(scene.keyframe_approved) === openAfter.approved) {
+      setOpenAfter(null);
       openGenerate();
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [animateAfterApprove, scene?.id, scene?.keyframe_approved, genDialog]);
+  }, [openAfter, scene?.id, scene?.keyframe_approved, genDialog]);
 
   async function openGenerate() {
     if (!scene || !videoOption) { setToast('No video model is available right now.'); return; }
@@ -1638,9 +1648,8 @@ function StudioWorkspace() {
           <p>{copy[1]}</p>
           {loadState === 'empty' && (
             <div className="sx-lanes">
-              <Link href="/create/story" className="sx-lane"><strong>Short film</strong><span>Start from a story idea. The Director builds your scenes.</span></Link>
-              <Link href="/music-video" className="sx-lane"><strong>Music video</strong><span>Upload your track and cut to the beat.</span></Link>
-              <Link href="/create/script" className="sx-lane"><strong>Episode</strong><span>Paste a script and get a shot-by-shot plan.</span></Link>
+              <Link href="/create" className="sx-lane"><strong>Story or episode</strong><span>Tell us your idea in a sentence or two, or paste a script. The Director plans your scenes.</span></Link>
+              <Link href="/music-video" className="sx-lane"><strong>Music video</strong><span>Upload your song. The Director plans scenes timed to it.</span></Link>
             </div>
           )}
           {loadState === 'loading' ? <span className="sx-spinner" aria-hidden="true" /> : (
@@ -1669,6 +1678,9 @@ function StudioWorkspace() {
         : madeVideo(s) ? 'done'
           : !s.prompt?.trim() ? 'describe' : 'picture');
   const scenesDone = scenes.filter((s) => stepOf(s) === 'done').length;
+  // The saved Final cut is out of date once any scene has a newer video.
+  const finalCutAt = Date.parse(project?.final_cut?.saved_at || '');
+  const finalCutStale = Number.isFinite(finalCutAt) && scenes.some((s) => (s.versions || []).some((v) => v.status === 'completed' && v.output_url && Date.parse(v.created_at || '') > finalCutAt));
   const nextStep = stepOf(scene);
   const stepIndex = { describe: 0, picture: 1, approve: 1, working: 1, move: 2, done: 3 }[nextStep] ?? 0;
   const busyNow = generating || genState === 'quoting' || readOnly;
@@ -1681,8 +1693,8 @@ function StudioWorkspace() {
     move: { title: 'Step 3 · Make it move', body: `Your picture becomes a ${formatClock(scene?.duration_seconds || 5)} video${controls.dialogue?.trim() ? ', with the line spoken out loud' : ''}. You see the price before anything is charged.`, primary: ['Make it move', openGenerate], secondary: ['Change the picture', () => approveStill(scene.id, false)] },
     working: { title: `Making scene ${index + 1}...`, body: 'This usually takes a minute or two. You can work on other scenes while you wait.' },
     done: scenesDone === scenes.length
-      ? { title: 'Your video is ready', body: 'Every scene is made. Watch it from start to finish, then download it.', primary: ['Watch my video', playSequence], secondary: ['Download', openExport] }
-      : { title: `Scene ${index + 1} is done`, body: `${scenesDone} of ${scenes.length} scenes are made. Keep going with the next one.`, primary: nextUnmade ? ['Go to the next scene', () => selectScene(nextUnmade.id)] : null, secondary: ['Watch this scene', togglePlay] },
+      ? { title: 'Your video is ready', body: finalCutStale ? 'Some scenes changed since your last download. Watch it from start to finish, then download it again to get the new version.' : 'Every scene is made. Watch it from start to finish, then download it.', primary: ['Watch my video', playSequence], secondary: [finalCutStale ? 'Download the new version' : 'Download', openExport], extra: ['Remake this scene', () => remakePicture(scene.id)] }
+      : { title: `Scene ${index + 1} is done`, body: `${scenesDone} of ${scenes.length} scenes are made. Keep going with the next one.`, primary: nextUnmade ? ['Go to the next scene', () => selectScene(nextUnmade.id)] : null, secondary: ['Watch this scene', togglePlay], extra: ['Remake this scene', () => remakePicture(scene.id)] },
     none: { title: 'Add a scene to begin', body: 'Your video is made of short scenes.', primary: ['Add a scene', () => addScene({})] },
   }[nextStep];
 
@@ -1894,6 +1906,7 @@ function StudioWorkspace() {
                   <div className="sx-guide-actions">
                     {guide.primary && <button type="button" className="sx-btn sx-btn-gold" onClick={guide.primary[1]} disabled={busyNow}>{genState === 'quoting' ? 'Getting the price...' : guide.primary[0]}</button>}
                     {guide.secondary && <button type="button" className="sx-btn sx-btn-ghost" onClick={guide.secondary[1]} disabled={busyNow && nextStep !== 'done'}>{guide.secondary[0]}</button>}
+                    {guide.extra && <button type="button" className="sx-link-btn" onClick={guide.extra[1]} disabled={busyNow} title="Make a new picture for this scene, then a new video. Your current video is kept until the new one is ready.">{guide.extra[0]}</button>}
                   </div>
                 )}
               </div>
@@ -2118,7 +2131,7 @@ function StudioWorkspace() {
                         {scene.keyframe_approved
                           ? <button type="button" className="sx-link-btn" onClick={() => approveStill(scene.id, false)}>Unapprove</button>
                           : <button type="button" className="sx-btn sx-btn-gold sx-btn-sm" onClick={() => approveStill(scene.id)}>{advanced ? 'Approve still' : 'Use this picture'}</button>}
-                        <button type="button" className="sx-link-btn" onClick={openGenerate} disabled={generating || scene.keyframe_approved}>{advanced ? 'New still' : 'Try another'}</button>
+                        <button type="button" className="sx-link-btn" onClick={() => remakePicture(scene.id)} disabled={generating}>{advanced ? 'New still' : 'Make a new picture'}</button>
                       </div>
                       {(() => {
                         const pending = scenes.filter((x) => x.keyframe_url && !x.keyframe_approved).map((x) => x.id);
@@ -2324,7 +2337,7 @@ function StudioWorkspace() {
             <dl className="sx-dl">
               <div><dt>{advanced ? 'Maximum debit' : 'Most this can cost'}</dt><dd>{genDialog.scope === 'all' ? genDialog.all.total : genDialog.total} credits{atCost ? ' (at cost)' : ''}</dd></div>
               <div><dt>Your balance</dt><dd>{credits ?? '—'} credits</dd></div>
-              {genDialog.step !== 'still' && <div><dt>Model</dt><dd>{videoOption?.label}</dd></div>}
+              {genDialog.step !== 'still' && <div><dt>Video quality</dt><dd>{TIER_LABEL[vi.video_tier] || 'Standard'}{advanced && videoOption?.label ? ` · ${videoOption.label}` : ''}</dd></div>}
               {genDialog.step === 'still' && (genDialog.parts?.[scene?.id]?.fix > 0) && (
                 <div><dt>Sign fix</dt><dd>Included in the maximum: +{genDialog.parts[scene.id].fix} credits per still, charged only if its sign lettering has to be corrected</dd></div>
               )}
@@ -2475,6 +2488,7 @@ function StudioWorkspace() {
                   </button>
                 </div>
                 <p className="sx-hint">Full HD MP4 (1080p), with your uploaded track as the soundtrack. Credits are charged only when the video is ready, and downloading the same cut again within 7 days is free. Your latest video is kept below as this project&apos;s Final cut; each new download replaces it.</p>
+                {finalCutStale && <p className="sx-hint sx-finalcut-wait">Some scenes have new videos since this Final cut was saved. Download again to get the new version.</p>}
                 <FinalCutCard finalCut={project?.final_cut} />
               </>
             )}

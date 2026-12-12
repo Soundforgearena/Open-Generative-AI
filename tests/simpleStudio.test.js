@@ -18,7 +18,7 @@ test('the Studio opens in Simple view with one guided next step', () => {
   for (const step of ['describe', 'picture', 'approve', 'move', 'working', 'done']) assert.match(s, new RegExp(`${step}: `));
   assert.match(s, /\['Looks good, make it move', \(\) => approveAndAnimate\(scene\.id\)\]/);
   // Approving then animating still goes through the priced confirmation.
-  assert.match(s, /setAnimateAfterApprove\(''\);\n      openGenerate\(\);/);
+  assert.match(s, /setOpenAfter\(null\);\n      openGenerate\(\);/);
   // Extra controls stay available behind the switch.
   assert.match(s, /\{advanced && <Section icon=\{Icon\.Camera\} title="Camera"/);
   assert.match(s, /\{advanced && <div className="sx-shot sx-panel"/);
@@ -45,4 +45,13 @@ test('a new video replaces the old one in the scene and the finished episode', (
   assert.match(s, /async function adoptNewTakes\(ids, fresh\)/);
   assert.match(s, /updateScene\(id, \{ approve_version: version \}\)/);
   assert.equal((s.match(/await adoptNewTakes\(/g) || []).length, 3);
+});
+
+test('every finished scene can be remade, and an old download is flagged as out of date', () => {
+  const s = read('components/studio/Studio.js');
+  assert.match(s, /async function remakePicture\(id\)/);
+  assert.match(s, /extra: \['Remake this scene', \(\) => remakePicture\(scene\.id\)\]/);
+  assert.match(s, /const finalCutStale = /);
+  assert.match(s, /<dt>Video quality<\/dt>/);
+  assert.doesNotMatch(s, /then press Generate\./);
 });

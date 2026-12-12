@@ -14,8 +14,8 @@ test('mixed runs read naturally', () => {
   assert.equal(runSummary({ kind: 'still', made: 1 }), 'Preview picture ready. It\'s in the scene now. If it looks good, press "Looks good, make it move" to make the video.');
   assert.equal(runSummary({ kind: 'still', blocked: 3 }), "3 scenes need a change to fit our content policy, so they weren't made and nothing was charged. Safe versions are waiting for you to review.");
   assert.equal(runSummary({ kind: 'still', failed: 1 }), "1 scene couldn't be made this time. Your credits for it were returned; try it again.");
-  assert.equal(runSummary({ kind: 'take', made: 1, failed: 2 }), "New take ready. 2 scenes couldn't be finished this time. Your credits for them were returned; try them again. Review it in the scene.");
-  assert.equal(runSummary({ kind: 'take', made: 3 }), '3 new takes ready. Review them in the scene.');
+  assert.equal(runSummary({ kind: 'take', made: 1, failed: 2 }), "New video ready. 2 scenes couldn't be finished this time. Your credits for them were returned; try them again. It replaces the old one in the scene and in your finished video. Press play to watch it.");
+  assert.equal(runSummary({ kind: 'take', made: 3 }), '3 new videos ready. It replaces the old one in the scene and in your finished video. Press play to watch them.');
 });
 
 test('the Studio uses the summary for stills and takes', () => {
