@@ -2,8 +2,9 @@ import { maxDirectorCredits, typicalDirectorCredits } from '../../../lib/billing
 import { selectRows, callRpc, getSetting } from '../../../lib/cinexvideo-server';
 import { providerCostCents } from '../../../lib/billing/provider-pricing';
 import { createTtlCache } from '../../../lib/ttl-cache';
+import { directorModel } from '../../../lib/openai-models.js';
 
-const DIRECTOR_MODEL = process.env.OPENAI_DIRECTOR_MODEL || 'gpt-5';
+const DIRECTOR_MODEL = directorModel();
 
 /**
  * Public pricing.
