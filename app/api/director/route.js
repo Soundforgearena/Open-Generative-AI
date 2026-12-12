@@ -185,6 +185,13 @@ const LANE_BRIEF = {
     'and the final chorus is the visual peak. Alternate performance shots with story and texture shots so the edit can cut on the beat; ' +
     'faster sections get shorter scenes and more camera energy, breakdowns hold longer and stiller. ' +
     'Give the artist one signature look and one recurring visual motif the audience will remember. ' +
+    'Direct it like a top music-video director: ' +
+    'performance shots are the spine. The artist sings straight down the lens with full conviction, and each return to performance is bigger than the last (new location, wardrobe change, more light, more people, wider and higher camera). ' +
+    'Vary the coverage so no two neighbouring scenes share a shot size or camera move: tight close-up on the voice, low-angle hero wide, overhead or drone reveal, handheld push through the crowd, slow-motion detail (hands, hair, fabric, sparks, rain), silhouette against strong backlight. ' +
+    'Give the video a hook in the first chorus: one memorable signature image or move the viewer will screenshot, and pay it off bigger in the final chorus. ' +
+    'Use contrast for impact: a quiet, intimate pre-chorus before a chorus that explodes in scale, colour and movement; a bridge that changes the look (new palette or location) before the last lift. ' +
+    'Plan at least one show-stopper moment (a crowd that erupts, a dance break, a dramatic weather or light change, a one-take walk-and-sing) and end on a final image that lingers. ' +
+    'Every person moves like a real human: real weight, real balance, no impossible or robotic motion. ' +
     'Leave dialogue empty in every scene: the song is the soundtrack.',
   episode:
     'You are planning one episode of a series. Build it like a scripted drama: a hook in the first scene that poses a question, ' +
@@ -195,7 +202,8 @@ const LANE_BRIEF = {
     'The prompt must show that character on screen, facing the camera or in profile, mouth visible. Leave dialogue empty for silent, visual beats. ' +
     'If the brief frames the episode for 9:16, plan a vertical drama: the hook lands within three seconds, ' +
     'favour close-ups and medium close-ups with faces and key action in the centre third of the frame, ' +
-    'keep each scene to one clear beat of conflict or emotion, and make every scene a reason to keep watching.',
+    'keep each scene to one clear beat of conflict or emotion, and make every scene a reason to keep watching. ' +
+    'Any music is background score added in the edit: never have characters dance, sway, nod or move to music or a beat, and never mention music, a song or a beat in a scene prompt.',
 };
 
 function errorMessage(result) {
