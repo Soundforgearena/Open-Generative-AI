@@ -38,3 +38,32 @@ a generation. Keep maintenance enabled and Stripe in test mode throughout.
 
 To disable, set the variable to `0` (or remove it) and deploy that configuration.
 No migration, secret rotation, payment-mode change, or video generation is needed.
+
+## Atomic enforcement (2026-12)
+
+The JavaScript guard above reads outstanding reservations and then reserves, so
+two starts arriving together could both see the same remaining capacity and
+together exceed the cap. Every reservation that leads to provider spend (Studio
+videos in `app/api/generate` and scene stills in `lib/generation/still-job.js`)
+now goes through `public.reserve_provider_credits_v1`, which:
+
+- takes one global transaction advisory lock, so capped reservations run one at a time;
+- recomputes all outstanding `reserved` credits inside that lock and raises
+  `PROVIDER_EXPOSURE_LIMIT` before any wallet, ledger or reservation write when
+  `outstanding + requested` would exceed the server-computed cap;
+- skips the cap check for a retry whose idempotency key already has a reservation,
+  then delegates to the unchanged `reserve_credits_v2` / `reserve_paid_credits_v1`,
+  which return the original reservation without a second debit;
+- is executable by `service_role` only. The cap is computed on the server
+  (35% of trailing real revenue, or this allowance at zero revenue) and is never
+  taken from the request.
+
+The route also no longer blocks a retry of an existing reservation with
+"temporarily at capacity" because of that reservation's own exposure.
+
+Real-Postgres proof: `bash tests/sql/provider-exposure-cap.test.sh` (also in CI).
+
+Rollout order: apply migration `20261212001500_atomic_provider_exposure_cap.sql`
+to production **before** the app revision that calls it is deployed; otherwise
+every new generation fails with "Could not reserve credits". The migration is
+additive and safe to apply ahead of the code.

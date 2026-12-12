@@ -13,6 +13,7 @@ import { resolveInputMedia } from '../../../lib/storage/media.js';
 import { AT_COST_POLICY, atCostCredits, isAtCostUser } from '../../../lib/billing/at-cost.js';
 import { providerCostCents } from '../../../lib/billing/provider-pricing.js';
 import { evaluateProviderExposure } from '../../../lib/billing/provider-exposure-guard.js';
+import { CREDIT_USD_VALUE_CENTS } from '../../../lib/billing/credit-catalog.js';
 import { evaluateReservationRisk } from '../../../lib/billing/risk-policy.js';
 import { loadRuntimeSafetySignals } from '../../../lib/billing/runtime-safety-signals.js';
 import { buildPreflightReport } from '../../../lib/billing/generation-preflight.js';
@@ -367,10 +368,6 @@ export async function POST(request) {
     if (risk.decision === 'blocked') {
       return safeError('This request could not be started right now.', 403);
     }
-    const exposure = evaluateProviderExposure(runtimeSignals.exposure);
-    if (exposure.decision !== 'allowed') {
-      return safeError('This creative option is temporarily at capacity.', 503);
-    }
     if (!Number.isInteger(Number(confirmedMaxCredits)) || Number(confirmedMaxCredits) < credits) {
       return safeError('The generation price changed. Review the updated credit total before continuing.', 409);
     }
@@ -378,6 +375,17 @@ export async function POST(request) {
       return safeError('An idempotency key is required.', 400);
     }
     const idempotencyKey = request.headers.get('idempotency-key');
+    // A retry of a reservation that already exists is never re-counted against
+    // the exposure cap: it must return the original job, not "at capacity".
+    const priorReservation = await selectOne(
+      'credit_reservations',
+      { user_id: `eq.${user.id}`, idempotency_key: `eq.${idempotencyKey}` },
+      'id'
+    );
+    const exposure = evaluateProviderExposure(runtimeSignals.exposure);
+    if (!priorReservation && exposure.decision !== 'allowed') {
+      return safeError('This creative option is temporarily at capacity.', 503);
+    }
     // Content check before anything is charged (stills were checked when made).
     {
       const promptText = typeof input?.prompt === 'string' ? input.prompt : '';
@@ -393,7 +401,11 @@ export async function POST(request) {
     {
       // At-cost jobs may only spend purchased credits (bonus credits would mean
       // paying the provider bill with money nobody paid us).
-      const reservation = await callRpc(atCost ? 'reserve_paid_credits_v1' : 'reserve_credits_v2', {
+      // The database enforces the cap atomically across concurrent starts.
+      const reservation = await callRpc('reserve_provider_credits_v1', {
+        p_paid_only: Boolean(atCost),
+        p_exposure_cap_cents: exposure.capacity.capCents,
+        p_credit_usd_cents: CREDIT_USD_VALUE_CENTS,
         p_user_id: user.id,
         p_operation: operation,
         p_estimated_credits: credits,
@@ -412,6 +424,9 @@ export async function POST(request) {
         }
         if (message.includes('IDEMPOTENCY_KEY_CONFLICT')) {
           return safeError('This generation request conflicts with an earlier request.', 409);
+        }
+        if (message.includes('PROVIDER_EXPOSURE_LIMIT')) {
+          return safeError('This creative option is temporarily at capacity.', 503);
         }
         return safeError('Could not reserve credits. Please try again.', 409);
       }
