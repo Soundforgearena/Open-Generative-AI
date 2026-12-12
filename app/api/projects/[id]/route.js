@@ -107,6 +107,8 @@ export async function PATCH(request, { params }) {
     if (typeof vi.style_notes === 'string') next.style_notes = vi.style_notes.slice(0, 1000);
     // Words signs and posters may show (real words only; see director/signage).
     if (typeof vi.sign_text === 'string') next.sign_text = vi.sign_text.replace(/[\u0000-\u001f<>]/g, '').slice(0, 120);
+    // Character continuity for made-up characters (on unless set to false).
+    if (typeof vi.match_characters === 'boolean') next.match_characters = vi.match_characters;
     if (Array.isArray(vi.style_tags)) next.style_tags = vi.style_tags.map((t) => String(t).slice(0, 32)).slice(0, 12);
     patch.visual_identity = next;
   }

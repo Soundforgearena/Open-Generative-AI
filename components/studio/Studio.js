@@ -1078,7 +1078,7 @@ function StudioWorkspace() {
       // is only charged when it is needed.
       const fix = Number(q.lettering_fix_credits) || 0;
       const most = Number(q.credits_required) + fix;
-      return { step: 'still', still: most, fix, video: 0, lip: 0, total: most, list: Number(q.list_credits || q.credits_required) + fix, plan: q.plan_code || null };
+      return { step: 'still', still: most, fix, video: 0, lip: 0, total: most, list: Number(q.list_credits || q.credits_required) + fix, plan: q.plan_code || null, match: Boolean(q.matches_characters) };
     }
     const q = await quoteGeneration(payloadFor(s));
     const video = Number(q.credits_required);
@@ -1688,7 +1688,7 @@ function StudioWorkspace() {
   const writeIt = () => { setPromptOpen(true); setDirectorOpen(true); };
   const guide = {
     describe: { title: `Step 1 · Describe scene ${index + 1}`, body: 'Say what happens in plain words: who is there, where they are and what they do. Or let the Director write it for you.', primary: ['Write it for me', writeIt], secondary: ['I\'ll write it myself', () => { setPromptOpen(true); window.setTimeout(() => document.getElementById('sx-prompt-input')?.focus(), 0); }] },
-    picture: { title: 'Step 2 · Make a preview picture', body: 'First you get one picture of this scene, for a few credits. Check the faces and the framing before you pay for video. You always see the price first.', primary: ['Make a preview picture', openGenerate] },
+    picture: { title: 'Step 2 · Make a preview picture', body: 'First you get one picture of this scene. It costs much less than video, so you can check the faces and the framing first. You always see the price before anything is charged.', primary: ['Make a preview picture', openGenerate] },
     approve: { title: 'Step 2 · Do you like this picture?', body: `This is your new preview picture. If it looks right, make it move. If not, try another picture, or change the description first.${madeVideo(scene) ? ' Your earlier video is kept under Picture and versions.' : ''}`, primary: ['Looks good, make it move', () => approveAndAnimate(scene.id)], secondary: ['Try another picture', openGenerate] },
     move: { title: 'Step 3 · Make it move', body: `Your picture becomes a ${formatClock(scene?.duration_seconds || 5)} video${controls.dialogue?.trim() ? ', with the line spoken out loud' : ''}. You see the price before anything is charged.`, primary: ['Make it move', openGenerate], secondary: ['Change the picture', () => approveStill(scene.id, false)] },
     working: { title: `Making scene ${index + 1}...`, body: 'This usually takes a minute or two. You can work on other scenes while you wait.' },
@@ -1984,6 +1984,14 @@ function StudioWorkspace() {
                     options={[{ value: '', label: advanced ? 'No real face' : 'Nobody real (made-up person)' }, ...assets.filter(isFace).map((a) => ({ value: a.id, label: a.name }))]}
                     onChange={(v) => patchScene(scene.id, { character_asset_id: v || null })} />
                 )}
+                <label className="sx-toggle sx-match-toggle">
+                  <input type="checkbox" checked={vi.match_characters !== false} onChange={(e) => patchVisualIdentity({ match_characters: e.target.checked })} />
+                  <span className="sx-toggle-track" aria-hidden="true" />
+                  <span>Keep characters looking the same in every scene</span>
+                </label>
+                <p className="sx-hint">{vi.match_characters !== false
+                  ? 'On: once you approve your first picture, every other scene\'s picture keeps the same faces, hair and outfits. Those pictures cost a little more (the price is always shown first). People with a face photo below always look like their photo.'
+                  : 'Off: each scene\'s picture is made from its description alone, at the lower price. Characters may look different from scene to scene.'}</p>
                 <FacesPanel project={project} assets={assets} scenes={scenes} demo={demoModeEnabled}
                   onRefresh={() => refreshProject(selectedIdRef.current)}
                   onToast={setToast}
@@ -2141,7 +2149,7 @@ function StudioWorkspace() {
                       })()}
                     </>
                   ) : (
-                    <p className="sx-hint">{advanced ? 'No still yet. Press Generate to make this scene\'s first frame for a few credits. Approve it, then Generate again to animate it.' : 'No picture yet. Make a preview picture first (a few credits). If you like it, make it move.'}</p>
+                    <p className="sx-hint">{advanced ? 'No still yet. Press Generate to make this scene\'s first frame for a few credits. Approve it, then Generate again to animate it.' : 'No picture yet. Make a preview picture first (much cheaper than video). If you like it, make it move.'}</p>
                   )}
                 </div>
                 {advanced && <div className="sx-rows">
@@ -2340,6 +2348,9 @@ function StudioWorkspace() {
               {genDialog.step !== 'still' && <div><dt>Video quality</dt><dd>{TIER_LABEL[vi.video_tier] || 'Standard'}{advanced && videoOption?.label ? ` · ${videoOption.label}` : ''}</dd></div>}
               {genDialog.step === 'still' && (genDialog.parts?.[scene?.id]?.fix > 0) && (
                 <div><dt>Sign fix</dt><dd>Included in the maximum: +{genDialog.parts[scene.id].fix} credits per still, charged only if its sign lettering has to be corrected</dd></div>
+              )}
+              {genDialog.step === 'still' && (genDialog.scope === 'all' ? genDialog.all.ids.some((id) => genDialog.parts?.[id]?.match) : genDialog.parts?.[scene?.id]?.match) && (
+                <div><dt>Characters</dt><dd>Kept the same as in your first approved picture</dd></div>
               )}
               {genDialog.step !== 'still' && (genDialog.scope === 'all' ? genDialog.all.performed > 0 : genDialog.parts?.[scene?.id]?.perform) && (
                 <div><dt>Sung performances</dt><dd>{genDialog.scope === 'all' ? `${genDialog.all.performed} scenes · lip sync included` : 'Lip sync included'}</dd></div>
