@@ -1,4 +1,4 @@
-import { callRpc, guard, requireSecret, safeError, insertRows, selectOne, updateRows } from '../../../lib/cinexvideo-server';
+import { callRpc, guard, requireSecret, safeError, insertRows, selectOne, selectRows, updateRows } from '../../../lib/cinexvideo-server';
 import { runDirectorOnce } from '../../../lib/director-idempotency';
 import { blockedMessage, moderate } from '../../../lib/moderation/moderate.js';
 import { handleModeration } from '../../../lib/moderation/cases.js';
@@ -32,6 +32,20 @@ import { normalizeDirectorPlan, SHOT_CRAFT_BRIEF } from '../../../lib/director/p
 import { estimateProduction, liveQuote } from '../../../lib/director/production-estimate.js';
 import { cleanVideoTier } from '../../../lib/generation/video-tiers.js';
 import { directorModel } from '../../../lib/openai-models.js';
+import {
+  SERIES_BRIEF,
+  SERIES_EPISODE_BRIEF,
+  SERIES_SCHEMA,
+  episodeCount,
+  lockCharacters,
+  mergeBibleUpdates,
+  normalizeSeriesEpisodeFields,
+  normalizeSeriesPlan,
+  placeholderEpisodeScenes,
+  seriesContextText,
+  seriesEpisodeSchema,
+} from '../../../lib/director/series.js';
+import { loadSeriesForEpisode } from '../../../lib/series-store.js';
 
 const DIRECTOR_MODEL = directorModel();
 
@@ -264,6 +278,32 @@ async function chargeDirector(user, kind, idempotencyKey, run, { atCost = false 
   return outcome.response;
 }
 
+/**
+ * Plans a whole series: the bible (cast with fixed looks and voices, places,
+ * plot threads) and an outline for every episode, as one storyline. Each
+ * episode's scenes are planned later, one at a time, with this as context.
+ */
+async function planSeries(body) {
+  const count = episodeCount(body.fields?.episodes);
+  const seconds = Math.min(180, Math.max(15, Math.round(Number(body.fields?.episode_seconds) || 60)));
+  const model = await callDirectorModel({
+    kind: 'series',
+    system: `${DIRECTOR_PERSONA} ${SERIES_BRIEF} Plan exactly ${count} episodes of about ${seconds} seconds each, so each episode is a handful of short scenes: keep each episode to one or two story turns. Return JSON with title, logline, tone, characters, locations, plot_threads and episodes.`,
+    user: body.prompt.slice(0, 6000),
+    schemaName: 'cinexvideo_director_series',
+    schema: SERIES_SCHEMA,
+  });
+  if (!model) return { response: safeError('Director service is temporarily unavailable.', 502) };
+  const series = normalizeSeriesPlan(model.data, { episodes: count });
+  if (!series) return { response: safeError('Director service is temporarily unavailable.', 502) };
+  // A rough price for making every episode, shown before any spend.
+  const perEpisode = await estimateProduction(placeholderEpisodeScenes(seconds), liveQuote({ selectOne, callRpc, videoTier: body.fields?.video_tier })).catch(() => null);
+  const estimate = perEpisode
+    ? { per_episode_credits: perEpisode.total_credits, episodes: series.episodes.length, total_credits: perEpisode.total_credits * series.episodes.length, episode_seconds: seconds, video_tier: cleanVideoTier(body.fields?.video_tier) }
+    : null;
+  return { usage: model.usage, response: Response.json({ series, estimate }) };
+}
+
 /** Public price list for the Director, in credits (1 credit = $0.01). */
 export async function GET(request) {
   let paidAvailable = null;
@@ -282,6 +322,8 @@ export async function GET(request) {
     paid_credits_only: true,
     assist: price('assist'),
     plan: price('plan'),
+    series: price('series'),
+    series_episode: price('series_episode'),
     paid_credits_available: paidAvailable,
     at_cost: atCost,
     policy: DIRECTOR_PRICING_POLICY,
@@ -338,18 +380,35 @@ export async function POST(request) {
       return await once(() => charge('assist', idempotencyKey, () => handleAssist(body)));
     }
     if (typeof body.prompt !== 'string' || !body.prompt.trim()) return safeError('Please enter a creative idea.');
+    if (body.mode === 'series') return await once(() => charge('series', idempotencyKey, () => planSeries(body)));
+    // An episode of a series: load the series before anything is charged.
+    let series = null;
+    if (body.series?.project_id) {
+      series = await loadSeriesForEpisode({ selectRows, selectOne }, user.id, body.series.project_id).catch(() => null);
+      if (!series) return safeError('That episode was not found.', 404);
+    }
     const laneBrief = LANE_BRIEF[body.lane] || LANE_BRIEF.episode;
-    return await once(() => charge('plan', idempotencyKey, async () => {
+    const kind = series ? 'series_episode' : 'plan';
+    return await once(() => charge(kind, idempotencyKey, async () => {
+      const seriesContext = series
+        ? seriesContextText({ title: series.title, logline: series.logline, bible: series.bible, episodes: series.episodes, episodeNumber: series.episodeNumber })
+        : '';
       const model = await callDirectorModel({
-        kind: 'plan',
-        system: `${DIRECTOR_PERSONA} ${laneBrief} ${EMOTION_BRIEF} ${SHOT_CRAFT_BRIEF} Return concise production-ready direction as JSON with creative_title, logline, visual_identity, characters, locations, outfits, scenes and emotional_arc. Plan between 4 and 12 scenes. Unless the story calls for a specific cast, crowds and supporting roles look like a real, mixed audience (Black, white, Latina and Latino, South Asian, East Asian), and every face reads as a real person with natural skin, eyes, hands and expressions. Do not mention vendors, APIs, costs, or internal business rules.`,
-        user: body.prompt.slice(0, 6000),
-        schemaName: 'cinexvideo_director_plan',
-        schema: PLAN_SCHEMA,
+        kind,
+        system: `${DIRECTOR_PERSONA} ${laneBrief}${series ? ` ${SERIES_EPISODE_BRIEF}` : ''} ${EMOTION_BRIEF} ${SHOT_CRAFT_BRIEF} Return concise production-ready direction as JSON with creative_title, logline, visual_identity, characters, locations, outfits, scenes and emotional_arc. Plan between 4 and 12 scenes. Unless the story calls for a specific cast, crowds and supporting roles look like a real, mixed audience (Black, white, Latina and Latino, South Asian, East Asian), and every face reads as a real person with natural skin, eyes, hands and expressions. Do not mention vendors, APIs, costs, or internal business rules.`,
+        user: series ? `${body.prompt.slice(0, 6000)}\n\n${seriesContext}` : body.prompt.slice(0, 6000),
+        schemaName: series ? 'cinexvideo_director_series_episode' : 'cinexvideo_director_plan',
+        schema: series ? seriesEpisodeSchema(PLAN_SCHEMA) : PLAN_SCHEMA,
       });
       if (!model) return { response: safeError('Director service is temporarily unavailable.', 502) };
-      const plan = normalizeDirectorPlan(model.data);
+      let plan = normalizeDirectorPlan(model.data);
       if (!plan?.scenes?.length) return { response: safeError('Director service is temporarily unavailable.', 502) };
+      if (series) {
+        // The same people look and sound the same in every shot of every episode.
+        plan = normalizeSeriesEpisodeFields(plan);
+        plan = lockCharacters(plan, mergeBibleUpdates(series.bible, plan, series.episodeNumber));
+        plan.series = { id: series.id, project_id: series.project.id, episode_number: series.episodeNumber };
+      }
       // Scene count and what making them will cost, shown before any spend.
       plan.estimate = await estimateProduction(plan.scenes, liveQuote({ selectOne, callRpc, videoTier: body.fields?.video_tier })).catch(() => null);
       if (plan.estimate) plan.estimate.video_tier = cleanVideoTier(body.fields?.video_tier);

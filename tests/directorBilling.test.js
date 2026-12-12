@@ -65,7 +65,9 @@ test('Director spends purchased credits only and never runs without a reservatio
   assert.match(src, /effort: 'low'/);
   const post = src.slice(src.indexOf('export async function POST'));
   assert.match(post, /charge\('assist'/);
-  assert.match(post, /charge\('plan'/);
+  assert.match(post, /const kind = series \? 'series_episode' : 'plan'/);
+  assert.match(post, /charge\(kind, idempotencyKey/);
+  assert.match(post, /charge\('series'/);
   assert.match(post, /chargeDirector\(user, kind, key, run, \{ atCost \}\)/);
 });
 

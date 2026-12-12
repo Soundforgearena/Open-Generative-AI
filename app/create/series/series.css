@@ -1,0 +1,15 @@
+.cinex-series { display: grid; gap: 1.25rem; }
+.cinex-series-view { display: grid; gap: 1rem; }
+.cinex-series-view h2 { margin: 0; }
+.cinex-series-view details > summary { cursor: pointer; font-weight: 600; margin-bottom: 0.5rem; }
+.cinex-series-cast, .cinex-series-threads, .cinex-series-episodes { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.75rem; }
+.cinex-series-cast { grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); }
+.cinex-series-cast li, .cinex-series-threads li { border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 0.75rem; padding: 0.75rem; }
+.cinex-series-cast p, .cinex-series-threads p { margin: 0.25rem 0 0; font-size: 0.9rem; }
+.cinex-series-cast em { font-style: normal; opacity: 0.7; }
+.cinex-series-episodes .cinex-scene-card { display: grid; gap: 0.5rem; }
+.cinex-series-episodes textarea { width: 100%; }
+.cinex-series-muted { opacity: 0.7; font-size: 0.9rem; }
+.cinex-series-note { font-size: 0.95rem; }
+.cinex-series-thread { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; padding: 0.1rem 0.4rem; border-radius: 0.4rem; background: rgba(255, 255, 255, 0.1); }
+.cinex-series-thread.is-resolved { opacity: 0.6; }

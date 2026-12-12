@@ -118,7 +118,7 @@ test('the paid AI Director thinks emotion-first', () => {
   assert.match(route, /emotional_arc/);
   assert.match(route, /EMOTION_BRIEF/);
   assert.match(route, /Target feeling for the audience/);
-  const projects = read('app/api/projects/route.js');
+  const projects = read('lib/director/plan-rows.js');
   assert.match(projects, /cameraFor\(scene\.emotion/);
   const music = read('app/api/projects/[id]/music/route.js');
   assert.match(music, /action === 'feel'/);
