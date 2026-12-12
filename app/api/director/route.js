@@ -28,8 +28,9 @@ import {
 } from '../../../lib/director-actions';
 import { rateLimit } from '../../../lib/rate-limit';
 import { EMOTION_KEYS } from '../../../lib/director/emotion';
+import { directorModel } from '../../../lib/openai-models.js';
 
-const DIRECTOR_MODEL = process.env.OPENAI_DIRECTOR_MODEL || 'gpt-5';
+const DIRECTOR_MODEL = directorModel();
 
 const ASSIST_SCHEMA = {
   type: 'object',
