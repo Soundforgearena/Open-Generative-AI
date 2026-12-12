@@ -84,7 +84,9 @@ function FinalCutCard({ finalCut, justSaved = false }) {
   );
 }
 
-const HEALTH_LABEL = { good: 'Good', warning: 'Warning', issue: 'Continuity Issue', pending: 'Not generated' };
+const HEALTH_LABEL = { good: 'Done', warning: 'Needs a look', issue: 'Does not match the next scene', pending: 'Not made yet' };
+// Simple view (default) shows only what a first-time creator needs.
+const ADVANCED_KEY = 'cinex-studio-advanced-v1';
 const IMAGE_RE = /\.(avif|gif|jpe?g|png|webp)(\?|$)/i;
 
 function safeUrl(value) {
@@ -273,6 +275,18 @@ function StudioWorkspace() {
   const [uploading, setUploading] = useState(false);
   const [directorOpen, setDirectorOpen] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
+  const [advanced, setAdvanced] = useState(false);
+  useEffect(() => {
+    try { setAdvanced(window.localStorage.getItem(ADVANCED_KEY) === '1'); } catch { /* private mode */ }
+  }, []);
+  function toggleAdvanced() {
+    setAdvanced((v) => {
+      try { window.localStorage.setItem(ADVANCED_KEY, v ? '0' : '1'); } catch { /* private mode */ }
+      return !v;
+    });
+  }
+  // "Looks good, make it move": approve the picture, then show the animation price.
+  const [animateAfterApprove, setAnimateAfterApprove] = useState('');
   const [helpOpen, setHelpOpen] = useState(false);
   const [sceneMenu, setSceneMenu] = useState('');
   const [dragId, setDragId] = useState('');
@@ -1101,11 +1115,17 @@ function StudioWorkspace() {
       await Promise.all(list.map((id) => updateScene(id, { keyframe_approved: approved })));
       setScenes((cur) => cur.map((x) => (list.includes(x.id) ? { ...x, keyframe_approved: approved } : x)));
       setToast(approved
-        ? `${list.length === 1 ? 'Still' : `${list.length} stills`} approved. Generate again to animate.`
-        : 'Still unapproved.');
+        ? `${list.length === 1 ? 'Picture' : `${list.length} pictures`} approved. Next: make it move.`
+        : 'Picture unapproved.');
     } catch (error) {
-      setToast(error.message || 'The still could not be approved.');
+      setToast(error.message || 'The picture could not be approved.');
+      return false;
     }
+    return true;
+  }
+
+  async function approveAndAnimate(id) {
+    if (await approveStill(id)) setAnimateAfterApprove(id);
   }
 
   async function runLipSync(s, sourceVersionId, maxCredits) {
@@ -1164,10 +1184,20 @@ function StudioWorkspace() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [continueScene, scene?.id, scene?.prompt, genDialog, blocks.length]);
 
+  useEffect(() => {
+    if (!animateAfterApprove || genDialog || genState === 'running') return;
+    if (scene?.id !== animateAfterApprove) { setAnimateAfterApprove(''); return; }
+    if (scene.keyframe_approved) {
+      setAnimateAfterApprove('');
+      openGenerate();
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [animateAfterApprove, scene?.id, scene?.keyframe_approved, genDialog]);
+
   async function openGenerate() {
     if (!scene || !videoOption) { setToast('No video model is available right now.'); return; }
     if (!scene.prompt?.trim()) {
-      setToast('Describe this shot first, or press D and let the Director write it for you.');
+      setToast('Describe this scene first, or let the Director write it for you.');
       setDirectorOpen(true);
       return;
     }
@@ -1584,6 +1614,31 @@ function StudioWorkspace() {
   const pxPerSecond = 10 * zoom;
   const generating = genState === 'running';
 
+  /* -------------------------------------------- guided next step (simple) */
+  const madeVideo = (s) => (s?.versions || []).some((v) => v.status === 'completed' && v.output_url);
+  const scenesDone = scenes.filter(madeVideo).length;
+  const nextStep = !scene ? 'none'
+    : scene.status === 'generating' ? 'working'
+      : madeVideo(scene) ? 'done'
+        : !scene.prompt?.trim() ? 'describe'
+          : scene.keyframe_approved ? 'move'
+            : scene.keyframe_url ? 'approve' : 'picture';
+  const stepIndex = { describe: 0, picture: 1, approve: 1, working: 1, move: 2, done: 3 }[nextStep] ?? 0;
+  const busyNow = generating || genState === 'quoting' || readOnly;
+  const nextUnmade = scenes.find((s, i) => i > index && !madeVideo(s)) || scenes.find((s) => !madeVideo(s) && s.id !== scene?.id);
+  const writeIt = () => { setPromptOpen(true); setDirectorOpen(true); };
+  const guide = {
+    describe: { title: `Step 1 · Describe scene ${index + 1}`, body: 'Say what happens in plain words: who is there, where they are and what they do. Or let the Director write it for you.', primary: ['Write it for me', writeIt], secondary: ['I\'ll write it myself', () => { setPromptOpen(true); window.setTimeout(() => document.getElementById('sx-prompt-input')?.focus(), 0); }] },
+    picture: { title: 'Step 2 · Make a preview picture', body: 'First you get one picture of this scene, for a few credits. Check the faces and the framing before you pay for video. You always see the price first.', primary: ['Make a preview picture', openGenerate] },
+    approve: { title: 'Step 2 · Do you like this picture?', body: 'If it looks right, make it move. If not, try another picture, or change the description first.', primary: ['Looks good, make it move', () => approveAndAnimate(scene.id)], secondary: ['Try another picture', openGenerate] },
+    move: { title: 'Step 3 · Make it move', body: `Your picture becomes a ${formatClock(scene?.duration_seconds || 5)} video${controls.dialogue?.trim() ? ', with the line spoken out loud' : ''}. You see the price before anything is charged.`, primary: ['Make it move', openGenerate], secondary: ['Change the picture', () => approveStill(scene.id, false)] },
+    working: { title: `Making scene ${index + 1}...`, body: 'This usually takes a minute or two. You can work on other scenes while you wait.' },
+    done: scenesDone === scenes.length
+      ? { title: 'Your video is ready', body: 'Every scene is made. Watch it from start to finish, then download it.', primary: ['Watch my video', playSequence], secondary: ['Download', openExport] }
+      : { title: `Scene ${index + 1} is done`, body: `${scenesDone} of ${scenes.length} scenes are made. Keep going with the next one.`, primary: nextUnmade ? ['Go to the next scene', () => selectScene(nextUnmade.id)] : null, secondary: ['Watch this scene', togglePlay] },
+    none: { title: 'Add a scene to begin', body: 'Your video is made of short scenes.', primary: ['Add a scene', () => addScene({})] },
+  }[nextStep];
+
   return (
     <main className="sx-root" onClick={() => menu && setMenu('')} onErrorCapture={onMediaError}>
       {readOnly && (
@@ -1596,7 +1651,7 @@ function StudioWorkspace() {
         <Link href="/dashboard" className="sx-brand" aria-label="CinexVideo dashboard">
           <Logo /><span className="sx-wordmark">CINEXVIDEO</span>
         </Link>
-        <span className="sx-studio-label">AI VIDEO CREATION STUDIO</span>
+        {advanced && <span className="sx-studio-label">AI VIDEO CREATION STUDIO</span>}
 
         <div className="sx-project" onClick={(e) => e.stopPropagation()}>
           <button type="button" className="sx-project-btn" onClick={() => setMenu(menu === 'project' ? '' : 'project')} aria-haspopup="listbox" aria-expanded={menu === 'project'}>
@@ -1627,17 +1682,24 @@ function StudioWorkspace() {
         </span>
 
         <div className="sx-top-actions">
+          <button type="button" className="sx-btn sx-btn-ghost sx-btn-sm sx-mode-btn" aria-pressed={advanced} onClick={toggleAdvanced} title={advanced ? 'Hide the extra controls' : 'Show camera, model, continuity and other extra controls'}>{advanced ? 'Simple view' : 'Advanced'}</button>
           <button type="button" className="sx-icon-btn" aria-label="Help and keyboard shortcuts" onClick={() => setHelpOpen(true)}>?</button>
           <Link href="/account" className="sx-credits" title="Credits and billing">
             <Icon.Coin className="sx-coin" />
             <span>{credits === null ? '—' : credits.toLocaleString()} credits{atCost ? ' · at cost' : ''}</span>
             <Icon.ChevronDown />
           </Link>
-          <button type="button" className="sx-btn sx-btn-ghost" onClick={openExport} disabled={(!hasAnyTake && !demoModeEnabled) || exportBusy} title={(!hasAnyTake && !demoModeEnabled) ? 'Generate a take for your scenes first, then download your video' : 'Download your finished video to this device'}><Icon.Download /> <span className="sx-hide-xs">{exportBusy ? 'Rendering...' : 'Download'}</span></button>
-          <button type="button" className="sx-btn sx-btn-ghost" onClick={playSequence} disabled={!scenes.length}><Icon.Play /> Preview</button>
-          <button type="button" className="sx-btn sx-btn-gold" data-tour="generate" onClick={openGenerate} disabled={!scene || generating || genState === 'quoting'}>
-            <Icon.Spark /> {generating ? 'Generating...' : genState === 'quoting' ? 'Pricing...' : 'Generate'}
-          </button>
+          <button type="button" className="sx-btn sx-btn-ghost" onClick={openExport} disabled={(!hasAnyTake && !demoModeEnabled) || exportBusy} title={(!hasAnyTake && !demoModeEnabled) ? 'Make at least one scene move first, then download your video' : 'Download your finished video to this device'}><Icon.Download /> <span className="sx-hide-xs">{exportBusy ? 'Rendering...' : 'Download'}</span></button>
+          <button type="button" className="sx-btn sx-btn-ghost" onClick={playSequence} disabled={!scenes.length}><Icon.Play /> <span className="sx-hide-xs">Watch</span></button>
+          {advanced ? (
+            <button type="button" className="sx-btn sx-btn-gold" data-tour="generate" onClick={openGenerate} disabled={!scene || generating || genState === 'quoting'}>
+              <Icon.Spark /> {generating ? 'Generating...' : genState === 'quoting' ? 'Pricing...' : 'Generate'}
+            </button>
+          ) : guide?.primary && (
+            <button type="button" className="sx-btn sx-btn-gold sx-top-next" data-tour="generate" onClick={guide.primary[1]} disabled={busyNow}>
+              <Icon.Spark /> {generating ? 'Working...' : genState === 'quoting' ? 'Getting the price...' : guide.primary[0]}
+            </button>
+          )}
         </div>
       </header>
 
@@ -1646,11 +1708,11 @@ function StudioWorkspace() {
         <aside className="sx-scenes sx-panel" aria-label="Scenes" data-tour="scenes">
           <div className="sx-panel-head">
             <h2>SCENES <span className="sx-count">{scenes.length}</span></h2>
-            <div className="sx-head-tools">
+            {advanced && <div className="sx-head-tools">
               <button type="button" aria-label="Reverse scene order" aria-pressed={sortDesc} onClick={() => setSortDesc((v) => !v)}><Icon.Sort /></button>
               <button type="button" aria-label="Toggle compact list" aria-pressed={listMode === 'compact'} onClick={() => setListMode((m) => (m === 'compact' ? 'detail' : 'compact'))}><Icon.List /></button>
               <button type="button" aria-label="Open scene in project editor" onClick={() => router.push(`/projects/${encodeURIComponent(project.id)}`)}><Icon.Expand /></button>
-            </div>
+            </div>}
           </div>
           <ol className={`sx-scene-list ${listMode === 'compact' ? 'is-compact' : ''}`}>
             {ordered.map((s) => {
@@ -1665,10 +1727,11 @@ function StudioWorkspace() {
                       <span className="sx-scene-row">
                         <span className={`sx-scene-num ${s.id === selectedId ? 'is-active' : ''}`}>{s.position}</span>
                         <strong>{s.title}</strong>
-                        <span className={`sx-dot is-${h}`} title={HEALTH_LABEL[h]} />
+                        <span className={`sx-dot is-${h}`} title={HEALTH_LABEL[h]} aria-label={HEALTH_LABEL[h]} />
                       </span>
                       <span className="sx-scene-time">{formatClock(s.duration_seconds)}{(() => { const c = parseShotDirection(s.shot_direction); return EMOTIONS[c.emotion] ? <span className={`sx-feel is-${c.emotion}`} title={`Viewers should feel ${EMOTIONS[c.emotion].viewer}`}>{EMOTIONS[c.emotion].label} {c.intensity}/10</span> : null; })()}</span>
                       {listMode !== 'compact' && <span className="sx-scene-desc">{s.purpose || s.prompt || 'No description yet.'}</span>}
+                      {!advanced && <span className={`sx-scene-step ${madeVideo(s) ? 'is-done' : ''}`}>{s.status === 'generating' ? 'Making...' : madeVideo(s) ? 'Done' : s.keyframe_approved ? 'Next: make it move' : s.keyframe_url ? 'Next: check the picture' : s.prompt?.trim() ? 'Next: preview picture' : 'Next: describe it'}</span>}
                     </span>
                   </button>
                   <div className="sx-scene-more" onClick={(e) => e.stopPropagation()}>
@@ -1703,27 +1766,27 @@ function StudioWorkspace() {
                 <img key={scene.id} className={`sx-media ${playing ? 'is-kenburns' : ''}`} src={scene.thumbnail_url} alt={scene.title} referrerPolicy="no-referrer" style={{ animationDuration: `${scene.duration_seconds}s` }} />
               ) : (
                 <div className="sx-media sx-media-empty">
-                  <span className="sx-empty-kicker">Scene {scene?.position} · not generated yet</span>
+                  <span className="sx-empty-kicker">Scene {scene?.position} · not made yet</span>
                   <strong>{scene?.title}</strong>
-                  <p>{scene?.prompt || scene?.purpose || 'Write the AI prompt below, then press Generate.'}</p>
+                  <p>{scene?.prompt || scene?.purpose || 'Describe this scene below, or let the Director write it for you.'}</p>
                 </div>
               )}
               {scene?.status === 'generating' && (
                 <div className="sx-rendering" role="status" aria-live="polite">
                   <span className="sx-render-ring" aria-hidden="true" />
-                  <strong>Rendering scene {scene.position}</strong>
+                  <strong>Making scene {scene.position}</strong>
                   <span>{scene.title} · {formatClock(genStartedAt ? (now - genStartedAt) / 1000 : 0)} elapsed</span>
-                  <small>You can keep directing other scenes while this renders.</small>
+                  <small>You can keep working on other scenes while you wait.</small>
                 </div>
               )}
-              {celebrate === scene?.id && <div className="sx-reveal" aria-hidden="true"><span>Take ready</span></div>}
+              {celebrate === scene?.id && <div className="sx-reveal" aria-hidden="true"><span>Scene ready</span></div>}
               <div className="sx-stage-top">
                 <div className="sx-pill sx-scene-nav">
                   <button type="button" aria-label="Previous scene" onClick={() => step(-1)}><Icon.ChevronLeft /></button>
                   <span>Scene {index + 1} / {scenes.length}</span>
                   <button type="button" aria-label="Next scene" onClick={() => step(1)}><Icon.ChevronRight /></button>
                 </div>
-                <div className="sx-pill sx-ratio" onClick={(e) => e.stopPropagation()}>
+                {advanced && <div className="sx-pill sx-ratio" onClick={(e) => e.stopPropagation()}>
                   <button type="button" onClick={() => setMenu(menu === 'ratio' ? '' : 'ratio')} aria-haspopup="listbox" aria-expanded={menu === 'ratio'}>
                     <Icon.Ratio /> {aspect} <Icon.ChevronDown />
                   </button>
@@ -1735,7 +1798,7 @@ function StudioWorkspace() {
                       ))}
                     </div>
                   )}
-                </div>
+                </div>}
               </div>
               <input className="sx-scrub" type="range" min="0" max={scene?.duration_seconds || 1} step="0.05" value={Math.min(playhead, scene?.duration_seconds || 1)}
               aria-label="Scrub scene" onChange={(e) => { const t = Number(e.target.value); setPlayhead(t); if (videoRef.current && hasVideo) videoRef.current.currentTime = t; }} />
@@ -1763,10 +1826,29 @@ function StudioWorkspace() {
             </div>
           </div>
 
-          <div className="sx-lower">
+          <div className={`sx-lower ${advanced ? '' : 'is-simple'}`}>
+            {!advanced && guide && (
+              <div className={`sx-guide sx-panel is-${nextStep}`} data-tour="guide" role="region" aria-label="Your next step" aria-live="polite">
+                <ol className="sx-guide-steps" aria-label="Steps for this scene">
+                  {['Describe it', 'Preview picture', 'Make it move'].map((label, i) => (
+                    <li key={label} className={stepIndex > i ? 'is-done' : stepIndex === i ? 'is-now' : ''} aria-current={stepIndex === i ? 'step' : undefined}>
+                      <span className="sx-guide-num">{stepIndex > i ? <Icon.Check /> : i + 1}</span>{label}
+                    </li>
+                  ))}
+                </ol>
+                <h3>{guide.title}</h3>
+                <p className="sx-hint">{guide.body}</p>
+                {(guide.primary || guide.secondary) && (
+                  <div className="sx-guide-actions">
+                    {guide.primary && <button type="button" className="sx-btn sx-btn-gold" onClick={guide.primary[1]} disabled={busyNow}>{genState === 'quoting' ? 'Getting the price...' : guide.primary[0]}</button>}
+                    {guide.secondary && <button type="button" className="sx-btn sx-btn-ghost" onClick={guide.secondary[1]} disabled={busyNow && nextStep !== 'done'}>{guide.secondary[0]}</button>}
+                  </div>
+                )}
+              </div>
+            )}
             <div className="sx-prompt sx-panel" data-tour="prompt">
               <div className="sx-panel-head sx-panel-head-sm">
-                <h3><Icon.Spark /> AI PROMPT</h3>
+                <h3><Icon.Spark /> {advanced ? 'AI PROMPT' : 'WHAT HAPPENS IN THIS SCENE'}</h3>
                 <div className="sx-head-right">
                   <StudioDirector key={scene?.id || 'empty-scene'} scene={scene} project={project} styleName={styleName} onApply={applyDirector} open={directorOpen} onOpenChange={setDirectorOpen} onCharged={(n) => setCredits((c) => (c === null ? c : Math.max(0, c - n)))} />
                   <button type="button" className="sx-head-icon" aria-label={promptOpen ? 'Collapse prompt' : 'Expand prompt'} onClick={() => setPromptOpen((v) => !v)}>{promptOpen ? <Icon.Close /> : <Icon.ChevronDown />}</button>
@@ -1774,9 +1856,9 @@ function StudioWorkspace() {
               </div>
               {promptOpen && (
                 <>
-                  <textarea className="sx-prompt-input" value={scene?.prompt || ''} placeholder="Describe the shot: subject, action, setting, lighting and mood." maxLength={5000} aria-label="AI prompt"
+                  <textarea id="sx-prompt-input" className="sx-prompt-input" value={scene?.prompt || ''} placeholder={advanced ? 'Describe the shot: subject, action, setting, lighting and mood.' : 'Example: A young woman runs through a rainy street at night, looking back in fear.'} maxLength={5000} aria-label={advanced ? 'AI prompt' : 'What happens in this scene'}
                     onChange={(e) => scene && patchScene(scene.id, { prompt: e.target.value })} />
-                  <div className="sx-tags">
+                  {advanced && <div className="sx-tags">
                     {tagsShown.map((t) => (
                       <button key={t} type="button" className="sx-tag" onClick={() => patchControls({ tags: controls.tags.filter((x) => x !== t) })} aria-label={`Remove tag ${t}`}>
                         {t}<Icon.Close className="sx-tag-x" />
@@ -1793,12 +1875,12 @@ function StudioWorkspace() {
                     ) : (
                       <button type="button" className="sx-tag-add" aria-label="Add tag" onClick={() => setTagDraft('')}><Icon.Plus /></button>
                     )}
-                  </div>
+                  </div>}
                 </>
               )}
             </div>
 
-            <div className="sx-shot sx-panel" data-tour="shot">
+            {advanced && <div className="sx-shot sx-panel" data-tour="shot">
               <div className="sx-panel-head sx-panel-head-sm"><h3><Icon.Camera /> SHOT CONTROLS</h3></div>
               <div className="sx-shot-grid">
                 <Select id="sc-shot" label={<><Icon.Camera /> Shot Type</>} value={controls.shot} options={SHOT_TYPES} onChange={(v) => patchControls({ shot: v })} />
@@ -1806,16 +1888,16 @@ function StudioWorkspace() {
                 <Select id="sc-angle" label={<><Icon.Sliders /> Angle</>} value={controls.angle} options={ANGLES} onChange={(v) => patchControls({ angle: v })} />
                 <Select id="sc-lens" label={<><Icon.Eye /> Lens</>} value={controls.lens} options={LENSES} onChange={(v) => patchControls({ lens: v })} />
               </div>
-            </div>
+            </div>}
           </div>
         </section>
 
         {/* ------------------------------------------------------ inspector */}
         <aside className="sx-inspector sx-panel" aria-label="Inspector" data-tour="inspector">
           <div className="sx-tabs" role="tablist">
-            <button type="button" role="tab" aria-selected={tab === 'inspector'} className={tab === 'inspector' ? 'is-active' : ''} onClick={() => setTab('inspector')}><Icon.Inspector /> INSPECTOR</button>
-            <button type="button" role="tab" aria-selected={tab === 'assets'} className={tab === 'assets' ? 'is-active' : ''} onClick={() => setTab('assets')}><Icon.Folder /> ASSETS</button>
-            <button type="button" className="sx-tab-tool" aria-label="Expand all sections" onClick={() => { const all = Object.values(open).every(Boolean); setOpen({ sync: !all, faces: !all, visual: !all, camera: !all, continuity: !all, audio: !all, generation: !all }); }}><Icon.Expand /></button>
+            <button type="button" role="tab" aria-selected={tab === 'inspector'} className={tab === 'inspector' ? 'is-active' : ''} onClick={() => setTab('inspector')}><Icon.Inspector /> {advanced ? 'INSPECTOR' : 'THIS SCENE'}</button>
+            <button type="button" role="tab" aria-selected={tab === 'assets'} className={tab === 'assets' ? 'is-active' : ''} onClick={() => setTab('assets')}><Icon.Folder /> {advanced ? 'ASSETS' : 'MY UPLOADS'}</button>
+            {advanced && <button type="button" className="sx-tab-tool" aria-label="Expand all sections" onClick={() => { const all = Object.values(open).every(Boolean); setOpen({ sync: !all, faces: !all, visual: !all, dialogue: !all, emotion: !all, camera: !all, continuity: !all, audio: !all, generation: !all }); }}><Icon.Expand /></button>}
           </div>
 
           {tab === 'inspector' ? (
@@ -1830,11 +1912,11 @@ function StudioWorkspace() {
                     faces={assets.filter(isFace)} />
                 </Section>
               )}
-              <Section icon={Icon.Face} title="Cast Faces" open={open.faces} onToggle={() => setOpen((o) => ({ ...o, faces: !o.faces }))}>
+              <Section icon={Icon.Face} title={advanced ? 'Cast Faces' : 'Who is in it'} open={open.faces} onToggle={() => setOpen((o) => ({ ...o, faces: !o.faces }))}>
                 {scene && (
                   <Select id="in-face" label={`Face in scene ${index + 1}`}
                     value={scene.character_asset_id || ''}
-                    options={[{ value: '', label: 'No real face' }, ...assets.filter(isFace).map((a) => ({ value: a.id, label: a.name }))]}
+                    options={[{ value: '', label: advanced ? 'No real face' : 'Nobody real (made-up person)' }, ...assets.filter(isFace).map((a) => ({ value: a.id, label: a.name }))]}
                     onChange={(v) => patchScene(scene.id, { character_asset_id: v || null })} />
                 )}
                 <FacesPanel project={project} assets={assets} scenes={scenes} demo={demoModeEnabled}
@@ -1842,7 +1924,7 @@ function StudioWorkspace() {
                   onToast={setToast}
                   onLinkScenes={(ids, assetId) => { ids.forEach((id) => patchScene(id, { character_asset_id: assetId })); setToast(`Linked ${ids.length} ${ids.length === 1 ? 'scene' : 'scenes'}.`); }} />
               </Section>
-              <Section icon={Icon.Eye} title="Visual Direction" open={open.visual} onToggle={() => setOpen((o) => ({ ...o, visual: !o.visual }))}>
+              <Section icon={Icon.Eye} title={advanced ? 'Visual Direction' : 'Look and style'} open={open.visual} onToggle={() => setOpen((o) => ({ ...o, visual: !o.visual }))}>
                 <div className="sx-vd">
                   <span className="sx-vd-thumb">{styleThumb ? <img src={styleThumb} alt="" referrerPolicy="no-referrer" /> : <span className="sx-thumb-empty" />}</span>
                   <div className="sx-vd-text">
@@ -1866,7 +1948,7 @@ function StudioWorkspace() {
               </Section>
 
               {project.lane !== 'music_video' && !scene?.lip_sync && (
-                <Section icon={Icon.Face} title="Dialogue" open={open.dialogue} onToggle={() => setOpen((o) => ({ ...o, dialogue: !o.dialogue }))}>
+                <Section icon={Icon.Face} title={advanced ? 'Dialogue' : 'What they say'} open={open.dialogue} onToggle={() => setOpen((o) => ({ ...o, dialogue: !o.dialogue }))}>
                   <label className="sx-field" htmlFor="in-dialogue">
                     <span className="sx-field-label">What they say</span>
                     <textarea id="in-dialogue" className="sx-inline-input" rows={2} maxLength={DIALOGUE_MAX}
@@ -1882,7 +1964,7 @@ function StudioWorkspace() {
                 </Section>
               )}
 
-              <Section icon={Icon.Spark} title="Emotion" open={open.emotion} onToggle={() => setOpen((o) => ({ ...o, emotion: !o.emotion }))}>
+              <Section icon={Icon.Spark} title={advanced ? 'Emotion' : 'Feeling'} open={open.emotion} onToggle={() => setOpen((o) => ({ ...o, emotion: !o.emotion }))}>
                 <div className="sx-rows">
                   <Select id="in-feel" label="Feeling" value={controls.emotion}
                     options={[{ value: '', label: 'Director decides' }, ...EMOTION_KEYS.map((k) => ({ value: k, label: EMOTIONS[k].label }))]}
@@ -1914,16 +1996,16 @@ function StudioWorkspace() {
                 </div>
               </Section>
 
-              <Section icon={Icon.Camera} title="Camera" open={open.camera} onToggle={() => setOpen((o) => ({ ...o, camera: !o.camera }))}>
+              {advanced && <Section icon={Icon.Camera} title="Camera" open={open.camera} onToggle={() => setOpen((o) => ({ ...o, camera: !o.camera }))}>
                 <div className="sx-rows">
                   <Select id="in-shot" label="Shot Type" value={controls.shot} options={SHOT_TYPES} onChange={(v) => patchControls({ shot: v })} />
                   <Select id="in-move" label="Movement" value={controls.movement} options={MOVEMENTS} onChange={(v) => patchControls({ movement: v })} />
                   <Select id="in-angle" label="Angle" value={controls.angle} options={ANGLES} onChange={(v) => patchControls({ angle: v })} />
                   <Select id="in-lens" label="Lens" value={controls.lens} options={LENSES} onChange={(v) => patchControls({ lens: v })} />
                 </div>
-              </Section>
+              </Section>}
 
-              <Section icon={Icon.Link} title="Continuity" open={open.continuity} onToggle={() => setOpen((o) => ({ ...o, continuity: !o.continuity }))}>
+              {advanced && <Section icon={Icon.Link} title="Continuity" open={open.continuity} onToggle={() => setOpen((o) => ({ ...o, continuity: !o.continuity }))}>
                 <div className="sx-cont">
                   <div className="sx-cont-row">
                     <strong>{scenes[index + 1] ? `Scene ${index + 1} → ${index + 2}` : `Scene ${index + 1}`}</strong>
@@ -1940,9 +2022,9 @@ function StudioWorkspace() {
                     <span>Lock continuity for this scene</span>
                   </label>
                 </div>
-              </Section>
+              </Section>}
 
-              <Section icon={Icon.Wave} title="Audio Sync" open={open.audio} onToggle={() => setOpen((o) => ({ ...o, audio: !o.audio }))}>
+              {(advanced || project.lane === 'music_video') && <Section icon={Icon.Wave} title="Audio Sync" open={open.audio} onToggle={() => setOpen((o) => ({ ...o, audio: !o.audio }))}>
                 <div className="sx-audio">
                   <span className="sx-audio-label">Voice <span className="sx-muted">/ Music / SFX</span></span>
                   <Waveform peaks={scene ? scenePeaks(scene) : []} className="sx-audio-wave" />
@@ -1969,11 +2051,11 @@ function StudioWorkspace() {
                 ) : (
                   <button type="button" className="sx-link-btn" onClick={() => setTab('assets')}>Upload a song or voice track</button>
                 )}
-              </Section>
+              </Section>}
 
-              <Section icon={Icon.Spark} title="Generation" open={open.generation} onToggle={() => setOpen((o) => ({ ...o, generation: !o.generation }))}>
+              <Section icon={Icon.Spark} title={advanced ? 'Generation' : 'Picture and versions'} open={open.generation} onToggle={() => setOpen((o) => ({ ...o, generation: !o.generation }))}>
                 <div className="sx-still" aria-label="Scene still">
-                  <p className="sx-menu-heading">Scene still · step 1</p>
+                  <p className="sx-menu-heading">{advanced ? 'Scene still · step 1' : 'Preview picture'}</p>
                   {scene?.keyframe_url ? (
                     <>
                       <img className="sx-still-img" src={scene.keyframe_url} alt={`Still for ${scene.title}`} referrerPolicy="no-referrer" />
@@ -1981,21 +2063,21 @@ function StudioWorkspace() {
                         <span className={`sx-status ${scene.keyframe_approved ? 'is-good' : ''}`}>{scene.keyframe_approved ? 'Approved' : 'Not approved yet'}</span>
                         {scene.keyframe_approved
                           ? <button type="button" className="sx-link-btn" onClick={() => approveStill(scene.id, false)}>Unapprove</button>
-                          : <button type="button" className="sx-btn sx-btn-gold sx-btn-sm" onClick={() => approveStill(scene.id)}>Approve still</button>}
-                        <button type="button" className="sx-link-btn" onClick={openGenerate} disabled={generating || scene.keyframe_approved}>New still</button>
+                          : <button type="button" className="sx-btn sx-btn-gold sx-btn-sm" onClick={() => approveStill(scene.id)}>{advanced ? 'Approve still' : 'Use this picture'}</button>}
+                        <button type="button" className="sx-link-btn" onClick={openGenerate} disabled={generating || scene.keyframe_approved}>{advanced ? 'New still' : 'Try another'}</button>
                       </div>
                       {(() => {
                         const pending = scenes.filter((x) => x.keyframe_url && !x.keyframe_approved).map((x) => x.id);
                         return pending.length > 1 ? (
-                          <button type="button" className="sx-link-btn" onClick={() => approveStill(pending)}>Approve all {pending.length} new stills</button>
+                          <button type="button" className="sx-link-btn" onClick={() => approveStill(pending)}>{advanced ? `Approve all ${pending.length} new stills` : `Use all ${pending.length} new pictures`}</button>
                         ) : null;
                       })()}
                     </>
                   ) : (
-                    <p className="sx-hint">No still yet. Press Generate to make this scene&apos;s first frame for a few credits. Approve it, then Generate again to animate it.</p>
+                    <p className="sx-hint">{advanced ? 'No still yet. Press Generate to make this scene\'s first frame for a few credits. Approve it, then Generate again to animate it.' : 'No picture yet. Make a preview picture first (a few credits). If you like it, make it move.'}</p>
                   )}
                 </div>
-                <div className="sx-rows">
+                {advanced && <div className="sx-rows">
                   <Select id="gen-model" label="Model" value={videoOption?.model || ''} options={videoOptions.length ? videoOptions.map((o) => ({ value: o.model, label: o.label })) : [{ value: '', label: 'Unavailable' }]} onChange={setModelKey} disabled={!videoOptions.length} />
                   <Select id="gen-res" label="Resolution" value={resolutions.some((r) => r.value === controls.resolution) ? controls.resolution : resolutions[0].value} options={resolutions} onChange={(v) => patchControls({ resolution: v })} />
                   <Select id="gen-fps" label="Frames" value={controls.fps} options={FRAME_RATES} onChange={(v) => patchControls({ fps: v })} />
@@ -2016,10 +2098,10 @@ function StudioWorkspace() {
                       <span>sec</span>
                     </span>
                   </label>
-                </div>
-                <button type="button" className="sx-btn sx-btn-ghost sx-ready-btn" onClick={checkReadiness} disabled={genState === 'checking' || !videoOption}>
+                </div>}
+                {advanced && <button type="button" className="sx-btn sx-btn-ghost sx-ready-btn" onClick={checkReadiness} disabled={genState === 'checking' || !videoOption}>
                   <Icon.Shield /> {genState === 'checking' ? 'Checking...' : 'Check readiness (free)'}
-                </button>
+                </button>}
                 {readiness && (
                   <div className={`sx-readiness ${readiness.ready ? 'is-ready' : 'is-blocked'}`} role="status">
                     <strong>{readiness.ready ? 'Ready to generate' : 'Not ready yet'}</strong>
@@ -2029,11 +2111,11 @@ function StudioWorkspace() {
                 )}
                 {scene?.versions?.length > 0 && (
                   <div className="sx-takes">
-                    <p className="sx-menu-heading">Takes</p>
-                    <p className="sx-hint">When every scene is ready, use Download at the top to save your finished video. Your takes are kept safely in your project, and your latest finished video is kept as its Final cut.</p>
+                    <p className="sx-menu-heading">{advanced ? 'Takes' : 'Versions of this scene'}</p>
+                    <p className="sx-hint">{advanced ? 'When every scene is ready, use Download at the top to save your finished video. Your takes are kept safely in your project, and your latest finished video is kept as its Final cut.' : 'Every version you make is kept. Approve the one you want in your video. When all scenes are done, press Download at the top.'}</p>
                     {scene.versions.map((v) => (
                       <div key={v.id || v.version} className="sx-take">
-                        <span>Take {v.version}{v.kind === 'lip_sync' ? (v.source_version_id ? ' · lip sync' : ' · sung performance') : ''} · {v.status}</span>
+                        <span>{advanced ? 'Take' : 'Version'} {v.version}{v.kind === 'lip_sync' ? (v.source_version_id ? ' · lip sync' : ' · sung performance') : ''} · {v.status}</span>
                         {v.approved ? <span className="sx-status is-good">Approved</span> : v.status === 'completed' && <button type="button" className="sx-link-btn" onClick={() => approveTake(v.version)}>Approve</button>}
                       </div>
                     ))}
@@ -2066,18 +2148,19 @@ function StudioWorkspace() {
       {/* --------------------------------------------------- flight path */}
       <section className="sx-flight sx-panel" aria-label="Director's Flight Path" data-tour="flight">
         <div className="sx-flight-head">
-          <h2><Icon.Route className="sx-gold" /> Director&apos;s Flight Path</h2>
+          <h2><Icon.Route className="sx-gold" /> {advanced ? <>Director&apos;s Flight Path</> : 'Timeline'}</h2>
           <span className="sx-muted">{scenes.length} scenes • {formatClock(total)} total</span>
-          <div className="sx-legend">
+          {advanced && <div className="sx-legend">
             <span><i className="sx-dot is-good" /> Good{healthCounts.good ? ` (${healthCounts.good})` : ''}</span>
             <span><Icon.Warning className="sx-warn-ico" /> Warning{healthCounts.warning ? ` (${healthCounts.warning})` : ''}</span>
             <span><i className="sx-dot is-issue" /> Continuity Issue{healthCounts.issue ? ` (${healthCounts.issue})` : ''}</span>
-          </div>
-          <label className="sx-zoom">
+          </div>}
+          {!advanced && <span className="sx-muted">{scenesDone} of {scenes.length} scenes made</span>}
+          {advanced && <label className="sx-zoom">
             <span>Zoom</span>
             <input type="range" min="0.6" max="3" step="0.1" value={zoom} onChange={(e) => setZoom(Number(e.target.value))} aria-label="Timeline zoom" />
             <button type="button" aria-label="Zoom in" onClick={() => setZoom((z) => Math.min(3, +(z + 0.4).toFixed(1)))}><Icon.Plus /></button>
-          </label>
+          </label>}
         </div>
 
         <div className="sx-flight-scroll">
@@ -2163,17 +2246,17 @@ function StudioWorkspace() {
       {genDialog && (
         <div className="sx-backdrop" role="presentation" onClick={() => setGenDialog(null)}>
           <section className="sx-dialog" role="dialog" aria-modal="true" aria-labelledby="sx-gen-title" onClick={(e) => e.stopPropagation()}>
-            <p className="sx-kicker">Final confirmation</p>
+            <p className="sx-kicker">{advanced ? 'Final confirmation' : 'Check the price'}</p>
             <h2 id="sx-gen-title">{genDialog.step === 'fallback'
               ? 'Singing model busy · use the two-step method?'
               : genDialog.step === 'still'
-              ? 'Step 1 · Make the stills first?'
-              : atCost ? 'Step 2 · Animate at cost?' : 'Step 2 · Animate the approved stills?'}</h2>
+              ? (advanced ? 'Step 1 · Make the stills first?' : 'Make a preview picture?')
+              : atCost ? 'Step 2 · Animate at cost?' : advanced ? 'Step 2 · Animate the approved stills?' : 'Make it move?'}</h2>
             <p className="sx-hint">{genDialog.step === 'fallback'
               ? `The one-step singing model stayed busy after several automatic retries, so nothing was charged. The two-step method animates your approved still, then lip syncs it to the vocal. It costs more, but you get your scene now.${genDialog.skipped ? ` ${genDialog.skipped} longer scene${genDialog.skipped === 1 ? '' : 's'} can only use the one-step model; try ${genDialog.skipped === 1 ? 'it' : 'them'} again in a few minutes.` : ''}`
               : genDialog.step === 'still'
-              ? 'Each scene starts as a still: its first frame, with the real face. Stills cost a few credits, so you fix faces and framing here before paying for video.'
-              : 'Approved stills become moving video. Sung scenes are performed in one step with lip sync built in, timed to your song.'}</p>
+              ? 'You get one picture of the first moment of the scene. Pictures cost a few credits, so you can fix faces and framing before paying for video.'
+              : 'Your approved picture becomes a moving video. Sung scenes are performed in one step with lip sync built in, timed to your song.'}</p>
             <div className="sx-scope" role="radiogroup" aria-label="What to generate">
               {genDialog.step !== 'fallback' && (
               <button type="button" role="radio" aria-checked={genDialog.scope === 'scene'} className={genDialog.scope === 'scene' ? 'is-active' : ''} onClick={() => setGenDialog((d) => ({ ...d, scope: 'scene' }))}>
@@ -2181,11 +2264,11 @@ function StudioWorkspace() {
               </button>
               )}
               <button type="button" role="radio" aria-checked={genDialog.scope === 'all'} className={genDialog.scope === 'all' ? 'is-active' : ''} onClick={() => setGenDialog((d) => ({ ...d, scope: 'all' }))}>
-                <strong>{genDialog.step === 'still' ? `All ${genDialog.all.ids.length} scenes without an approved still` : genDialog.step === 'fallback' ? `${genDialog.all.ids.length} busy scene${genDialog.all.ids.length === 1 ? '' : 's'}` : `All ${genDialog.all.ids.length} approved scenes`}</strong><span>{genDialog.all.total} credits</span>
+                <strong>{genDialog.step === 'still' ? `All ${genDialog.all.ids.length} scenes without an approved picture` : genDialog.step === 'fallback' ? `${genDialog.all.ids.length} busy scene${genDialog.all.ids.length === 1 ? '' : 's'}` : `All ${genDialog.all.ids.length} approved scenes`}</strong><span>{genDialog.all.total} credits</span>
               </button>
             </div>
             <dl className="sx-dl">
-              <div><dt>Maximum debit</dt><dd>{genDialog.scope === 'all' ? genDialog.all.total : genDialog.total} credits{atCost ? ' (at cost)' : ''}</dd></div>
+              <div><dt>{advanced ? 'Maximum debit' : 'Most this can cost'}</dt><dd>{genDialog.scope === 'all' ? genDialog.all.total : genDialog.total} credits{atCost ? ' (at cost)' : ''}</dd></div>
               <div><dt>Your balance</dt><dd>{credits ?? '—'} credits</dd></div>
               {genDialog.step !== 'still' && <div><dt>Model</dt><dd>{videoOption?.label}</dd></div>}
               {genDialog.step !== 'still' && (genDialog.scope === 'all' ? genDialog.all.performed > 0 : genDialog.parts?.[scene?.id]?.perform) && (
@@ -2198,7 +2281,7 @@ function StudioWorkspace() {
                 <div><dt>Subscriber price</dt><dd>You save {(genDialog.scope === 'all' ? genDialog.all.list - genDialog.all.total : genDialog.parts[scene.id].list - genDialog.total).toLocaleString()} credits on your plan</dd></div>
               )}
               {genDialog.waiting > 0 && genDialog.scope === 'all' && (
-                <div><dt>Not included</dt><dd>{genDialog.waiting} scene{genDialog.waiting === 1 ? '' : 's'} still need an approved still</dd></div>
+                <div><dt>Not included</dt><dd>{genDialog.waiting} scene{genDialog.waiting === 1 ? '' : 's'} still need an approved picture</dd></div>
               )}
               {(genDialog.scope === 'all' ? genDialog.all.lip > 0 : genDialog.parts?.[scene?.id]?.lip > 0) && (
                 <div><dt>Includes lip sync</dt><dd>{genDialog.scope === 'all' ? `${genDialog.all.synced} sung scenes · ${genDialog.all.lip} credits` : `${genDialog.parts[scene.id].lip} credits`}</dd></div>
@@ -2206,10 +2289,10 @@ function StudioWorkspace() {
             </dl>
             <p className="sx-hint">{atCost
               ? 'Super admin pricing: you pay the provider cost plus card fees, no markup, from purchased credits only. You are charged the actual cost when it is lower. Failed scenes are refunded.'
-              : 'Credits are reserved first and settled on completion. Failed scenes are refunded automatically.'}</p>
+              : advanced ? 'Credits are reserved first and settled on completion. Failed scenes are refunded automatically.' : 'You pay only for what is made. If something fails, your credits come back automatically.'}</p>
             <div className="sx-dialog-actions">
               <button type="button" className="sx-btn" autoFocus onClick={() => setGenDialog(null)}>Cancel</button>
-              <button type="button" className="sx-btn sx-btn-gold" onClick={confirmGenerate}><Icon.Spark /> {genDialog.step === 'still' ? 'Make stills' : genDialog.step === 'fallback' ? 'Use two-step' : 'Animate'}</button>
+              <button type="button" className="sx-btn sx-btn-gold" onClick={confirmGenerate}><Icon.Spark /> {genDialog.step === 'still' ? (advanced ? 'Make stills' : 'Make picture') : genDialog.step === 'fallback' ? 'Use two-step' : advanced ? 'Animate' : 'Make it move'}</button>
             </div>
           </section>
         </div>
@@ -2251,11 +2334,13 @@ function StudioWorkspace() {
         <div className="sx-backdrop" role="presentation" onClick={() => setHelpOpen(false)}>
           <section className="sx-dialog" role="dialog" aria-modal="true" aria-labelledby="sx-help-title" onClick={(e) => e.stopPropagation()}>
             <p className="sx-kicker">Studio help</p>
-            <h2 id="sx-help-title">Keyboard shortcuts</h2>
+            <h2 id="sx-help-title">How the studio works</h2>
+            <p className="sx-menu-heading">Keyboard shortcuts</p>
             <dl className="sx-keys">
               {SHORTCUTS.map(([k, label]) => <div key={k}><dt><kbd>{k}</kbd></dt><dd>{label}</dd></div>)}
             </dl>
-            <p className="sx-hint">Drag scenes in the list or the Flight Path to reorder them. The AI Director runs on purchased credits and charges only for what it uses (usually a few cents). Failed requests are never charged.</p>
+            <p className="sx-hint">Each scene takes three steps: describe it, make a preview picture, then make it move. You always see the price first, and failed scenes are refunded. Press Advanced at the top for camera, model and continuity controls.</p>
+            <p className="sx-hint">Drag scenes in the list or the timeline to reorder them. The AI Director runs on purchased credits and charges only for what it uses (usually a few cents). Failed requests are never charged.</p>
             <div className="sx-dialog-actions">
               <button type="button" className="sx-btn" onClick={() => { setHelpOpen(false); setTourOpen(true); }}>Replay the tour</button>
               <button type="button" className="sx-btn sx-btn-gold" autoFocus onClick={() => setHelpOpen(false)}>Got it</button>

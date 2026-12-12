@@ -66,12 +66,21 @@ export default function FacesPanel({ project, assets = [], scenes = [], demo = f
     if (problem) { onToast?.(problem); return; }
     // A named character from the AI Director with no photo yet is replaced.
     const placeholder = people.find((p) => !p.preview_url && p.name?.toLowerCase() === name.toLowerCase());
-    await uploadReference(project.id, draft.file, { kind: 'character', name, likenessConsent: true });
+    const fresh = await uploadReference(project.id, draft.file, { kind: 'character', name, likenessConsent: true });
+    // Character continuity is on by default: the new face is linked to every
+    // scene that names this person (or was cast with the Director's
+    // placeholder), so they look the same from scene to scene.
+    const toLink = scenes
+      .filter((s) => (placeholder && s.character_asset_id === placeholder.id) || (!s.character_asset_id && mentions(s, name)))
+      .map((s) => s.id);
     if (placeholder) await deleteReference(placeholder.id).catch(() => {});
     setDraft({ name: '', consent: false, file: null });
     if (newInput.current) newInput.current.value = '';
-    onToast?.(`${name} added. Link them to the scenes they appear in.`);
     await onRefresh?.();
+    if (fresh?.id && toLink.length) onLinkScenes?.(toLink, fresh.id);
+    onToast?.(toLink.length
+      ? `${name} added and linked to the ${toLink.length === 1 ? 'scene' : `${toLink.length} scenes`} they appear in, so they look the same in each.`
+      : `${name} added. Choose them under "Who is in it" for each scene they appear in.`);
   });
 
   const replacePhoto = (person, file) => run(`photo-${person.id}`, async () => {

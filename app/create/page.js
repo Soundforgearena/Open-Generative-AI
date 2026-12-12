@@ -24,21 +24,20 @@ export default function CreatePage() {
   return (
     <CinexRoutePage
       eyebrow="CineXVideo production desk"
-      title="Start a project"
-      description="Describe your idea. The AI Director plans every scene around how you want viewers to feel, then the Studio turns it into video."
+      title="Start a video"
+      description="Tell us your idea in a sentence or two. The AI Director turns it into scenes, and the Studio turns each scene into video."
     >
       {demoModeEnabled && <p className="cinex-demo-indicator">Demo mode — local data only</p>}
-      <div className="cinex-create-tabs" role="tablist" aria-label="Project source type">
+      <p className="cinex-create-steps">Three steps: tell us your idea, the AI Director plans your scenes, then you make each scene in the Studio. You always see the price before anything is charged.</p>
+      <div className="cinex-create-tabs" role="tablist" aria-label="What are you starting from?">
         {[
-          ['idea', 'Start with an idea'],
-          ['story', 'Start with a story'],
-          ['script', 'Start with a script'],
+          ['idea', 'I have an idea'],
+          ['script', 'I have a script'],
         ].map(([value, label]) => (
           <button key={value} type="button" role="tab" aria-selected={sourceType === value} className={sourceType === value ? 'is-selected' : ''} onClick={() => setSourceType(value)}>{label}</button>
         ))}
-        <Link href="/templates" className="cinex-create-tab-link">Start from a template</Link>
+        <Link href="/templates" className="cinex-create-tab-link">Or pick a ready-made template</Link>
       </div>
-      <Link href="/create/director" className="cinex-route-secondary-link">Open the AI Director Writing Room</Link>
       {template && <p className="cinex-selection-note">Starting from <strong>{template.title}</strong></p>}
       <DemoProjectBuilder sourceType={sourceType} template={template} />
       {demoModeEnabled && recentProjects.length > 0 && (
