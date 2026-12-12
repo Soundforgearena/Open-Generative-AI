@@ -1089,8 +1089,11 @@ function StudioWorkspace() {
   async function runStill(s, maxCredits) {
     const r = await startGeneration({ ...stillPayload(s), confirmed_max_credits: maxCredits });
     if (r?.keyframe_url) {
-      setScenes((cur) => cur.map((x) => (x.id === s.id ? { ...x, keyframe_url: r.keyframe_url, keyframe_approved: false, thumbnail_url: x.versions?.length ? x.thumbnail_url : r.keyframe_url, status: 'needs_review' } : x)));
+      // The server may have swapped a real actor for an original character;
+      // the scene keeps the new description so its video matches.
+      setScenes((cur) => cur.map((x) => (x.id === s.id ? { ...x, ...(r.prompt ? { prompt: r.prompt } : {}), keyframe_url: r.keyframe_url, keyframe_approved: false, thumbnail_url: x.versions?.length ? x.thumbnail_url : r.keyframe_url, status: 'needs_review' } : x)));
     }
+    if (r?.notices?.length) setToast(r.notices.join(' '));
     return r;
   }
 
@@ -1317,6 +1320,7 @@ function StudioWorkspace() {
         let job;
         try {
           job = await startGeneration({ ...payloadFor(s, { twoStep: dialog.step === 'fallback' }), confirmed_max_credits: part.video });
+          if (job?.notices?.length) setToast(job.notices.join(' '));
         } catch (error) {
           if (!error.data?.blocked) throw error;
           blocked += 1; addBlock(s, error.data);
