@@ -23,7 +23,7 @@ test('a safe alternative is offered only after it passes moderation itself', asy
   const alt = await suggestSafeAlternative({ text: 'A singer undressing on a rooftop', decision, userId: 'u-a' }, { fetchImpl, apiKey: 'k', check: ok });
   assert.equal(alt.text, 'A singer in a red jacket on a rooftop at sunset, confident and proud');
   assert.match(alt.note, /reworded/);
-  assert.equal(sent.model, 'gpt-5-mini');
+  assert.equal(sent.model, 'gpt-6.1-terra');
   const unsafe = await suggestSafeAlternative({ text: 'x y z', decision, userId: 'u-b' }, { fetchImpl: reply('still bad stuff here'), apiKey: 'k', check: async () => ({ allowed: false }) });
   assert.equal(unsafe, null);
 });
@@ -82,12 +82,12 @@ test('refusals, 4xx models and flagged rewrites are handled; the reason is logge
   const models = [];
   const fetchImpl = async (url, init) => {
     const body = JSON.parse(init.body); models.push(body.model);
-    if (body.model === 'gpt-5-mini') return { ok: false, status: 400 };
+    if (body.model === 'gpt-6.1-terra') return { ok: false, status: 400 };
     return { ok: true, json: async () => ({ output: [{ type: 'reasoning', summary: [] }, { type: 'message', content: [{ type: 'output_text', text: 'A dancer in a denim jacket under neon signs' }] }] }) };
   };
   const alt = await suggestSafeAlternative({ text: 'x', decision, userId: 'r2' }, { fetchImpl, apiKey: 'k', check: ok, onResult: (r) => reasons.push(r) });
   assert.equal(alt.text, 'A dancer in a denim jacket under neon signs');
-  assert.deepEqual(models, ['gpt-5-mini', 'gpt-5']);
+  assert.deepEqual(models, ['gpt-6.1-terra', 'gpt-6.2-sol']);
   assert.equal(reasons.pop(), 'ok');
   let n = 0;
   const second = await suggestSafeAlternative({ text: 'x', decision, userId: 'r3' }, { fetchImpl: reply('A singer on a rooftop at golden hour'), apiKey: 'k', check: async () => ({ allowed: (n += 1) > 1 }), onResult: (r) => reasons.push(r) });

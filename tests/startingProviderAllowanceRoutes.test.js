@@ -8,13 +8,14 @@ import { buildPreflightReport } from '../lib/billing/generation-preflight.js';
 import { AT_COST_POLICY, atCostCredits, isAtCostUser } from '../lib/billing/at-cost.js';
 import { providerCostCents } from '../lib/billing/provider-pricing.js';
 import { PLAN_PRICING_POLICY, planCredits } from '../lib/billing/plan-pricing.js';
+import { CREDIT_USD_VALUE_CENTS } from '../lib/billing/credit-catalog.js';
 
 const variable = 'CINEXVIDEO_STARTING_PROVIDER_ALLOWANCE_CENTS';
 const source = await readFile(new URL('../app/api/generate/route.js', import.meta.url), 'utf8');
 
 // Execute the real route body with real billing helpers and isolated I/O. No
 // server, credentials, database, or provider network calls are used by this test.
-function routeHarness({ credits, used = 0, revenue = 0, chargeback = false, superAdmin = false }) {
+function routeHarness({ credits, used = 0, revenue = 0, chargeback = false, superAdmin = false, prior = false, dbLimit = false }) {
   const reservations = [];
   const unexpected = () => { throw new Error('Unexpected I/O in isolated route test'); };
   const dependencies = {
@@ -27,6 +28,7 @@ function routeHarness({ credits, used = 0, revenue = 0, chargeback = false, supe
         provider: 'muapi', provider_cost_cents: credits / 2, max_references: null,
       };
       if (table === 'credit_wallets') return { balance: 10000 };
+      if (table === 'credit_reservations') return prior ? { id: 'reservation' } : null;
       if (table === 'generation_requests') return {
         id: 'existing-job', provider_request_id: 'already-submitted', status: 'queued',
       };
@@ -43,8 +45,9 @@ function routeHarness({ credits, used = 0, revenue = 0, chargeback = false, supe
     callRpc: async (name, args) => {
       if (name === 'quote_generation') return { ok: true, data: { approved: true, credits } };
       if (name === 'paid_credits_available') return { ok: true, data: 10000 };
-      if (name === 'reserve_credits_v2' || name === 'reserve_paid_credits_v1') {
+      if (name === 'reserve_provider_credits_v1') {
         reservations.push({ name, args });
+        if (dbLimit) return { ok: false, data: { message: 'PROVIDER_EXPOSURE_LIMIT' } };
         // The existing idempotent job path prevents any provider submission.
         return { ok: true, data: { id: 'reservation', generation_job_id: 'existing-job' } };
       }
@@ -62,6 +65,7 @@ function routeHarness({ credits, used = 0, revenue = 0, chargeback = false, supe
     AT_COST_POLICY, atCostCredits, isAtCostUser, providerCostCents,
     PLAN_PRICING_POLICY, planCredits, planCodeFor: async () => null, runStillJob: unexpected,
     loadRuntimeSafetySignals, evaluateProviderExposure, evaluateReservationRisk, buildPreflightReport,
+    CREDIT_USD_VALUE_CENTS,
   };
   const body = source.replace(/^import\s+[\s\S]*?\s+from\s+['"][^'"]+['"];\n/gm, '')
     .replace('export async function POST', 'async function POST');
@@ -126,7 +130,12 @@ for (const scenario of [
     assert.equal(actual.status, scenario.allowed ? 202 : 503);
     assert.equal(route.reservations.length, scenario.allowed ? 1 : 0);
     if (scenario.allowed) {
-      assert.equal(route.reservations[0].name, scenario.superAdmin ? 'reserve_paid_credits_v1' : 'reserve_credits_v2');
+      assert.equal(route.reservations[0].name, 'reserve_provider_credits_v1');
+      assert.equal(route.reservations[0].args.p_paid_only, Boolean(scenario.superAdmin));
+      assert.equal(route.reservations[0].args.p_credit_usd_cents, CREDIT_USD_VALUE_CENTS);
+      // The server-computed cap, never a request field, reaches the database.
+      const expectedCap = scenario.revenue ? Math.round(scenario.revenue * 0.35) : Math.min(500, Number(scenario.allowance) || 0);
+      assert.equal(route.reservations[0].args.p_exposure_cap_cents, expectedCap);
       assert.equal(route.reservations[0].args.p_idempotency_key, 'test-idempotency-key');
       assert.equal((await actual.json()).job_id, 'existing-job');
     }
@@ -143,4 +152,25 @@ test('allowance does not bypass risk, price confirmation, or idempotency require
   assert.equal((await route.invoke(false, { confirmed_max_credits: 99 })).status, 409);
   assert.equal((await route.invoke(false, {}, false)).status, 400);
   assert.equal(route.reservations.length, 0);
+});
+
+test('a retry of an existing reservation is not blocked by its own exposure', async (t) => {
+  configure(t, '500');
+  // 450 of 500 cents already reserved, including this request's own 101.
+  const route = routeHarness({ credits: 101, used: 450, prior: true });
+  const retry = await route.invoke(false);
+  assert.equal(retry.status, 202);
+  assert.equal((await retry.json()).job_id, 'existing-job');
+  assert.equal(route.reservations.length, 1);
+  assert.equal(route.reservations[0].args.p_idempotency_key, 'test-idempotency-key');
+});
+
+test('a new start the database rejects at the cap returns capacity and starts nothing', async (t) => {
+  configure(t, '500');
+  const route = routeHarness({ credits: 101, dbLimit: true });
+  const response = await route.invoke(false);
+  assert.equal(response.status, 503);
+  assert.match((await response.json()).error, /temporarily at capacity/);
+  // insertRows/fetch are wired to throw, so no job row or provider call happened.
+  assert.equal(route.reservations.length, 1);
 });

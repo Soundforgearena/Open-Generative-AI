@@ -30,8 +30,9 @@ import { rateLimit } from '../../../lib/rate-limit';
 import { EMOTION_KEYS } from '../../../lib/director/emotion';
 import { normalizeDirectorPlan, SHOT_CRAFT_BRIEF } from '../../../lib/director/plan-normalize.js';
 import { estimateProduction, liveQuote } from '../../../lib/director/production-estimate.js';
+import { directorModel } from '../../../lib/openai-models.js';
 
-const DIRECTOR_MODEL = process.env.OPENAI_DIRECTOR_MODEL || 'gpt-5';
+const DIRECTOR_MODEL = directorModel();
 
 const ASSIST_SCHEMA = {
   type: 'object',
