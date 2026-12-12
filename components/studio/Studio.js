@@ -1860,7 +1860,7 @@ function StudioWorkspace() {
                     placeholder="e.g. Act Normal Now, Rum Bar"
                     onChange={(e) => patchVisualIdentity({ sign_text: e.target.value })} />
                 </label>
-                <p className="sx-hint sx-signs-hint">Up to three, separated by commas. Signs and posters show only real words; leave empty and the Director picks words that suit the place.</p>
+                <p className="sx-hint sx-signs-hint">Up to three short words, separated by commas, spelled exactly as you want them. Leave empty and signs stay blank, so no made-up lettering appears.</p>
                 <div className="sx-chips">
                   {styleTags.map((t) => (
                     <button key={t} type="button" className="sx-chip" aria-label={`Remove style tag ${t}`} onClick={() => patchVisualIdentity({ style_tags: styleTags.filter((x) => x !== t) })}>{t}</button>
