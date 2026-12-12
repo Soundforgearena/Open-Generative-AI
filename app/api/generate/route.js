@@ -29,6 +29,7 @@ import { runStillJob } from '../../../lib/generation/still-job.js';
 import { retryState } from '../../../lib/generation/busy-retry.js';
 import { BEAT_DANCE_MODEL, beatAspect, beatDanceFor, beatDancePrompt } from '../../../lib/music/beat-dance.js';
 import { sliceForBeatDance } from '../../../lib/music/beat-slice.js';
+import { danceStyleFor } from '../../../lib/music/dance-style.js';
 import { dialoguePrompt, parseShotDirection, sceneDialogue } from '../../../lib/studio/studio-model.js';
 import { clipSeconds, isTierVideoModel, projectVideoTier, tierVideoPayload, videoModelForTier } from '../../../lib/generation/video-tiers.js';
 import { performWords } from '../../../lib/director/emotion.js';
@@ -607,8 +608,9 @@ export async function POST(request) {
         });
       }
       let beatSlice = null;
+      let danceStyle = null;
       if (beat) {
-        const owner = await selectOne('projects', { id: `eq.${beat.scene.project_id}` }, 'owner_id');
+        const owner = await selectOne('projects', { id: `eq.${beat.scene.project_id}` }, 'id,owner_id,title,logline,visual_identity');
         beatSlice = await sliceForBeatDance({
           song: beat.song,
           sceneId,
@@ -617,6 +619,15 @@ export async function POST(request) {
           startMs: beat.scene.start_ms === null ? 0 : Number(beat.scene.start_ms),
           seconds: beat.seconds,
         });
+        // Moves that fit the track's genre and culture (never blocks).
+        danceStyle = await danceStyleFor({
+          project: owner,
+          song: beat.song,
+          bpm: beatSlice.bpm,
+          lyrics: beat.scene.lyric_text,
+          scenePrompt: beat.scene.prompt,
+          updateRows,
+        }).catch(() => null);
       }
       // Stored stills stay as permanent references here; they are signed
       // (1 hour) only in the request body sent to the model.
@@ -635,7 +646,7 @@ export async function POST(request) {
       }
       const canonicalInput = beat ? {
         // The Studio's prompt carries the visual style (location, look) and camera.
-        prompt: beatDancePrompt({ scenePrompt: String(input.prompt || beat.scene.prompt || ''), bpm: beatSlice.bpm }),
+        prompt: beatDancePrompt({ scenePrompt: String(input.prompt || beat.scene.prompt || ''), bpm: beatSlice.bpm, style: danceStyle }),
         images_list: [firstFrame],
         audio_files: [beatSlice.url],
         aspect_ratio: beatAspect(input.aspect_ratio),
