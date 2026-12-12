@@ -59,10 +59,10 @@ test('the Director is briefed for standalone, continuous, consistent shots', asy
   assert.match(SHOT_CRAFT_BRIEF, /one camera move/);
   const route = await readFile(new URL('../app/api/director/route.js', import.meta.url), 'utf8');
   assert.match(route, /\$\{EMOTION_BRIEF\} \$\{SHOT_CRAFT_BRIEF\}/);
-  assert.match(route, /const plan = normalizeDirectorPlan\(model\.data\);/);
+  assert.match(route, /(const|let) plan = normalizeDirectorPlan\(model\.data\);/);
   // An unusable plan is a failed Director call, so its credits are released.
   assert.match(route, /if \(!plan\?\.scenes\?\.length\) return \{ response: safeError/);
-  const projects = await readFile(new URL('../app/api/projects/route.js', import.meta.url), 'utf8');
+  const projects = await readFile(new URL('../lib/director/plan-rows.js', import.meta.url), 'utf8');
   assert.equal((projects.match(/sceneIntensity\(scene\.intensity\)/g) || []).length, 2);
 });
 

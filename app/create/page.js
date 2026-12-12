@@ -52,6 +52,11 @@ export default function CreatePage() {
           ))}
         </section>
       )}
+      {!demoModeEnabled && (
+        <p className="cinex-selection-note">
+          Making a series? <Link href="/create/series">Let the AI Director write every episode as one story</Link>, with the same characters throughout.
+        </p>
+      )}
     </CinexRoutePage>
   );
 }

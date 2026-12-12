@@ -55,7 +55,7 @@ test('the generate route sends, prices and moderates the same stored line', asyn
   assert.match(src, /audio: Boolean\(spoken\)/);
   assert.match(src, /tierVideoPayload\(model, \{[\s\S]*?\n\s+spoken,\n\s+\}\)/);
   assert.match(src, /const promptText = `\$\{typeof input\?\.prompt === 'string' \? input\.prompt : ''\}\$\{spoken \?/);
-  const projects = await readFile(new URL('../app/api/projects/route.js', import.meta.url), 'utf8');
+  const projects = await readFile(new URL('../lib/director/plan-rows.js', import.meta.url), 'utf8');
   assert.match(projects, /dialogue: lane === 'music_video' \? '' : scene\.dialogue/);
 });
 
