@@ -5,12 +5,12 @@
 -- Same overheads, fees and 65% margin as the existing Seedance rule.
 insert into public.model_cost_rules (
   provider, model, operation, customer_label, active, customer_visible,
-  provider_cost_cents, customer_price_cents, max_duration_seconds, max_references, max_resolution,
+  provider_cost_cents, max_duration_seconds, max_references, max_resolution,
   fixed_overhead_cents, variable_overhead_percent, payment_fee_fixed_cents, payment_fee_percent,
   target_margin_percent, minimum_customer_price_cents
 )
 select v.provider, v.model, 'video', v.label, true, false,
-       v.cost, round(v.cost / 0.35, 4), 12, 1, null,
+       v.cost, 12, 1, null,
        0.25, 5, 0.3, 3.5,
        65, 2
 from (values
