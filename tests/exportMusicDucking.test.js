@@ -68,7 +68,7 @@ test('real ffmpeg render: music dips while a scene speaks, then returns', { skip
     t.diagnostic(`voice ${(speechLevel - duringSpeech).toFixed(1)} dB over the music while speaking`);
     assert.ok(speechLevel - duringSpeech >= 12, `voice only ${(speechLevel - duringSpeech).toFixed(1)} dB over music`);
     // With nobody speaking the bed stays a bed, not a full-level master.
-    assert.ok(afterSpeech < -18, `music bed at ${afterSpeech} dB`);
+    assert.ok(afterSpeech < -26, `music bed at ${afterSpeech} dB`);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

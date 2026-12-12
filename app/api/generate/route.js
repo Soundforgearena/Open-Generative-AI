@@ -217,7 +217,11 @@ export async function POST(request) {
     let likeness = null;
     if (operation === 'video' && sceneId) {
       likeness = await resolveSceneLikeness(sceneId);
-      if (likeness) model = await projectVideoModel(likeness.scene?.project_id);
+      if (likeness) {
+        const project = await projectFor(likeness.scene?.project_id);
+        model = videoModelForTier(projectVideoTier(project));
+        episodeShot = project?.lane !== 'music_video';
+      }
     }
 
     // Step 2: animate the approved still. Sung scenes of 5 s or more become
@@ -227,6 +231,7 @@ export async function POST(request) {
     let perform = null;
     let motion = null;
     let beat = null;
+    let episodeShot = false;
     if (operation === 'video' && sceneId && body.use_keyframe === true) {
       const sc = await selectOne('scenes', { id: `eq.${sceneId}` }, 'id,project_id,title,purpose,prompt,shot_direction,start_ms,end_ms,duration_seconds,lip_sync,lyric_text,keyframe_url,keyframe_approved,motion_asset_id,motion_start_ms');
       if (!sc?.keyframe_url || sc.keyframe_approved !== true) {
@@ -234,7 +239,9 @@ export async function POST(request) {
       }
       fromStill = sc;
       // The project's chosen video quality (Budget / Standard / Premium).
-      model = await projectVideoModel(sc.project_id);
+      const project = await projectFor(sc.project_id);
+      model = videoModelForTier(projectVideoTier(project));
+      episodeShot = project?.lane !== 'music_video';
       const windowMs = Number(sc.end_ms) - Number(sc.start_ms);
       // engine 'two_step' = the fallback when the singing model is busy:
       // clip from the still, then a separate lip sync (priced separately).
@@ -248,11 +255,11 @@ export async function POST(request) {
         if (lengthMs > MOTION_MAX_MS) return safeError('Dance shots can be up to 30 seconds. Split this scene first.', 409);
         motion = { scene: sc, asset: clip, lengthMs, seconds: Math.ceil(lengthMs / 1000) };
         model = MOTION_MODEL;
-      } else if (beatDanceFor(sc, parseShotDirection(sc.shot_direction).dance)) {
+      } else if (beatDanceFor(sc, parseShotDirection(sc.shot_direction).dance, episodeShot ? 'episode' : 'music_video')) {
         // Dance shot timed to the song: the still + its slice of the track.
         const song = await projectSong(sc.project_id);
         if (!song) return safeError('Upload your song first.', 409);
-        const plan = beatDanceFor(sc, parseShotDirection(sc.shot_direction).dance);
+        const plan = beatDanceFor(sc, parseShotDirection(sc.shot_direction).dance, 'music_video');
         beat = { scene: sc, song, ...plan };
         model = BEAT_DANCE_MODEL;
       } else if (!twoStep && sc.lip_sync && sc.start_ms !== null && windowMs >= PERFORM_MIN_MS && windowMs <= PERFORM_MAX_MS) {
@@ -654,6 +661,7 @@ export async function POST(request) {
         resolution,
         aspectRatio: input.aspect_ratio,
         spoken,
+        episode: episodeShot,
       }) : lipSync ? {
         video_url: lipSync.source.output_url,
         audio_url: slice.url,
@@ -769,9 +777,8 @@ function spokenLinePrompt(scene) {
   return dialogue ? dialoguePrompt({ ...controls, dialogue }) : '';
 }
 
-/** The image-to-video model for a project's chosen video quality. */
-async function projectVideoModel(projectId) {
-  if (!projectId) return videoModelForTier();
-  const project = await selectOne('projects', { id: `eq.${projectId}` }, 'id,visual_identity').catch(() => null);
-  return videoModelForTier(projectVideoTier(project));
+/** The scene's project: its lane and chosen video quality. */
+async function projectFor(projectId) {
+  if (!projectId) return null;
+  return selectOne('projects', { id: `eq.${projectId}` }, 'id,lane,visual_identity').catch(() => null);
 }

@@ -32,6 +32,9 @@ test('each tier model gets its own payload shape, with the line last', () => {
   assert.equal(g.aspect_ratio, '9:16');
   assert.ok(g.prompt.endsWith(spoken) && g.prompt.length <= 2000);
   assert.equal('generate_audio' in g, false);
+  const ep = tierVideoPayload(STANDARD_VIDEO_MODEL, { ...base, episode: true });
+  assert.match(ep.prompt, /There is no music in this scene: nobody dances/);
+  assert.ok(ep.prompt.endsWith(spoken) && ep.prompt.length <= 2000);
   const quiet = tierVideoPayload(STANDARD_VIDEO_MODEL, { ...base, spoken: '' });
   assert.match(quiet.prompt, /Nobody speaks, no music\.$/);
   const k = tierVideoPayload(PREMIUM_VIDEO_MODEL, base);
@@ -59,7 +62,8 @@ test('failover never costs more than the tier charged, and a speaking take stays
 
 test('the routes use the project tier end to end', async () => {
   const gen = await readFile(new URL('../app/api/generate/route.js', import.meta.url), 'utf8');
-  assert.match(gen, /model = await projectVideoModel\(sc\.project_id\)/);
+  assert.match(gen, /const project = await projectFor\(sc\.project_id\);\n\s+model = videoModelForTier\(projectVideoTier\(project\)\);\n\s+episodeShot = project\?\.lane !== 'music_video';/);
+  assert.match(gen, /beatDanceFor\(sc, parseShotDirection\(sc\.shot_direction\)\.dance, episodeShot \? 'episode' : 'music_video'\)/);
   assert.match(gen, /tierVideoPayload\(model, \{/);
   assert.match(gen, /speaking: Boolean\(spoken\)/);
   const projects = await readFile(new URL('../app/api/projects/route.js', import.meta.url), 'utf8');

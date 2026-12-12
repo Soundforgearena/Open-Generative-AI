@@ -195,7 +195,8 @@ const LANE_BRIEF = {
     'The prompt must show that character on screen, facing the camera or in profile, mouth visible. Leave dialogue empty for silent, visual beats. ' +
     'If the brief frames the episode for 9:16, plan a vertical drama: the hook lands within three seconds, ' +
     'favour close-ups and medium close-ups with faces and key action in the centre third of the frame, ' +
-    'keep each scene to one clear beat of conflict or emotion, and make every scene a reason to keep watching.',
+    'keep each scene to one clear beat of conflict or emotion, and make every scene a reason to keep watching. ' +
+    'Any music is background score added in the edit: never have characters dance, sway, nod or move to music or a beat, and never mention music, a song or a beat in a scene prompt.',
 };
 
 function errorMessage(result) {
