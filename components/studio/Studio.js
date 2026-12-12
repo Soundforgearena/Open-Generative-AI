@@ -113,6 +113,19 @@ function baseTake(s) {
 // Text fields a person edits; used to merge a scene changed on another device.
 const STALE_FIELDS = ['title', 'purpose', 'prompt', 'shot_direction', 'lyric_text', 'vocalist'];
 
+/**
+ * A picture made after the newest finished video (or with no video yet) is
+ * waiting to be turned into video: the scene shows it, not the older take.
+ */
+function stillIsNewest(keyframeUrl, keyframeAt, versions) {
+  if (!keyframeUrl) return false;
+  const videos = (versions || []).filter((v) => v.status === 'completed' && v.output_url);
+  if (!videos.length) return true;
+  const stillAt = Date.parse(keyframeAt || '');
+  const newest = Math.max(...videos.map((v) => Date.parse(v.created_at || '') || 0));
+  return Number.isFinite(stillAt) && stillAt > newest;
+}
+
 function mapScene(scene) {
   const versions = orderVersions(scene.versions);
   const take = previewTake(versions);
@@ -140,9 +153,11 @@ function mapScene(scene) {
     status: scene.status || 'draft',
     updated_at: scene.updated_at || null,
     output_url: output,
-    thumbnail_url: thumb || (IMAGE_RE.test(output) ? output : '') || safeUrl(scene.keyframe_url || ''),
+    thumbnail_url: (stillIsNewest(safeUrl(scene.keyframe_url || ''), scene.keyframe_at, versions) ? safeUrl(scene.keyframe_url || '') : '') || thumb || (IMAGE_RE.test(output) ? output : '') || safeUrl(scene.keyframe_url || ''),
     keyframe_url: safeUrl(scene.keyframe_url || ''),
     keyframe_approved: Boolean(scene.keyframe_url) && scene.keyframe_approved === true,
+    keyframe_at: scene.keyframe_at || null,
+    still_pending: stillIsNewest(safeUrl(scene.keyframe_url || ''), scene.keyframe_at, versions),
     output_is_image: IMAGE_RE.test(output),
     versions,
   };
@@ -670,15 +685,17 @@ function StudioWorkspace() {
     (async () => {
       let lastDone = '';
       let failed = 0;
+      const doneIds = [];
       await Promise.all(jobs.map(async (job) => {
         try {
           const result = await waitForJob(job.request_id);
-          if (result.status === 'completed') lastDone = job.scene_id; else failed += 1;
+          if (result.status === 'completed') { lastDone = job.scene_id; doneIds.push(job.scene_id); } else failed += 1;
         } catch { failed += 1; }
       }));
       if (cancelled || !isCurrent()) return;
       try {
-        const [fresh, account] = await Promise.all([getProject(project.id), getAccount()]);
+        const [made, account] = await Promise.all([getProject(project.id), getAccount()]);
+        const fresh = await adoptNewTakes(doneIds, made);
         if (!isCurrent()) return;
         applyProject(fresh);
         setCredits(Number(account.credits ?? 0));
@@ -771,7 +788,7 @@ function StudioWorkspace() {
     selectScene(next.id);
   }, [index, scenes, selectScene]);
 
-  const hasVideo = Boolean(scene?.output_url && !scene.output_is_image);
+  const hasVideo = Boolean(scene?.output_url && !scene.output_is_image && !scene.still_pending);
 
   useEffect(() => {
     const v = videoRef.current;
@@ -1110,7 +1127,7 @@ function StudioWorkspace() {
     if (r?.keyframe_url) {
       // The server may have swapped a real actor for an original character;
       // the scene keeps the new description so its video matches.
-      setScenes((cur) => cur.map((x) => (x.id === s.id ? { ...x, ...(r.prompt ? { prompt: r.prompt } : {}), keyframe_url: r.keyframe_url, keyframe_approved: false, thumbnail_url: x.versions?.length ? x.thumbnail_url : r.keyframe_url, status: 'needs_review' } : x)));
+      setScenes((cur) => cur.map((x) => (x.id === s.id ? { ...x, ...(r.prompt ? { prompt: r.prompt } : {}), keyframe_url: r.keyframe_url, keyframe_approved: false, keyframe_at: new Date().toISOString(), still_pending: true, thumbnail_url: r.keyframe_url, status: 'needs_review' } : x)));
     }
     if (r?.notices?.length) setToast(r.notices.join(' '));
     return r;
@@ -1169,7 +1186,8 @@ function StudioWorkspace() {
     setToast(`Lip syncing ${target.title} to the vocal...`);
     try {
       const result = await runLipSync(target, dialog.sourceId, dialog.credits);
-      const [fresh, account] = await Promise.all([getProject(project.id), getAccount()]);
+      const [synced, account] = await Promise.all([getProject(project.id), getAccount()]);
+      const fresh = result.status === 'completed' ? await adoptNewTakes([target.id], synced) : synced;
       if (!isCurrent()) return;
       applyProject(fresh);
       setCredits(Number(account.credits ?? 0));
@@ -1316,6 +1334,7 @@ function StudioWorkspace() {
     let blocked = 0;
     let made = 0;
     let lastDone = '';
+    const doneIds = [];
     const busy = [];
     if (dialog.step === 'still') {
       try {
@@ -1375,9 +1394,10 @@ function StudioWorkspace() {
         }
         if (result.busy && dialog.step !== 'fallback') busy.push(s);
         else if (result.status !== 'completed') { if (result.blocked) { blocked += 1; addBlock(s, result); } else failed += 1; }
-        else { lastDone = s.id; made += 1; }
+        else { lastDone = s.id; made += 1; doneIds.push(s.id); }
       }
-      const [fresh, account] = await Promise.all([getProject(project.id), getAccount()]);
+      const [madeProject, account] = await Promise.all([getProject(project.id), getAccount()]);
+      const fresh = await adoptNewTakes(doneIds, madeProject);
       if (!isCurrent()) return;
       applyProject(fresh);
       setCredits(Number(account.credits ?? 0));
@@ -1539,6 +1559,23 @@ function StudioWorkspace() {
   const hasAnyTake = scenes.some((s) => (s.versions || []).some((v) => v.output_url));
   const exportBusy = ['rendering', 'downloading', 'delivering'].includes(exportState.phase);
 
+  /**
+   * A new video replaces the old one: its newest finished take becomes the
+   * scene's chosen take, so the scene and the finished episode both use it.
+   * Returns the project as it is after that.
+   */
+  async function adoptNewTakes(ids, fresh) {
+    if (demoModeEnabled || !ids?.length || !fresh) return fresh;
+    const picks = ids.map((id) => {
+      const raw = (fresh.scenes || []).find((x) => x.id === id);
+      const newest = orderVersions(raw?.versions).find((v) => v.status === 'completed' && v.output_url);
+      return newest && !newest.approved ? [id, newest.version] : null;
+    }).filter(Boolean);
+    if (!picks.length) return fresh;
+    await Promise.all(picks.map(([id, version]) => updateScene(id, { approve_version: version }).catch(() => null)));
+    return getProject(project.id).catch(() => fresh);
+  }
+
   async function approveTake(version) {
     if (!scene) return;
     const isCurrent = guardRef.current.capture();
@@ -1625,21 +1662,22 @@ function StudioWorkspace() {
 
   /* -------------------------------------------- guided next step (simple) */
   const madeVideo = (s) => (s?.versions || []).some((v) => v.status === 'completed' && v.output_url);
-  const scenesDone = scenes.filter(madeVideo).length;
-  const nextStep = !scene ? 'none'
-    : scene.status === 'generating' ? 'working'
-      : madeVideo(scene) ? 'done'
-        : !scene.prompt?.trim() ? 'describe'
-          : scene.keyframe_approved ? 'move'
-            : scene.keyframe_url ? 'approve' : 'picture';
+  // A new picture (also one remade after a video) always leads to its video.
+  const stepOf = (s) => (!s ? 'none'
+    : s.status === 'generating' ? 'working'
+      : s.still_pending ? (s.keyframe_approved ? 'move' : 'approve')
+        : madeVideo(s) ? 'done'
+          : !s.prompt?.trim() ? 'describe' : 'picture');
+  const scenesDone = scenes.filter((s) => stepOf(s) === 'done').length;
+  const nextStep = stepOf(scene);
   const stepIndex = { describe: 0, picture: 1, approve: 1, working: 1, move: 2, done: 3 }[nextStep] ?? 0;
   const busyNow = generating || genState === 'quoting' || readOnly;
-  const nextUnmade = scenes.find((s, i) => i > index && !madeVideo(s)) || scenes.find((s) => !madeVideo(s) && s.id !== scene?.id);
+  const nextUnmade = scenes.find((s, i) => i > index && stepOf(s) !== 'done') || scenes.find((s) => stepOf(s) !== 'done' && s.id !== scene?.id);
   const writeIt = () => { setPromptOpen(true); setDirectorOpen(true); };
   const guide = {
     describe: { title: `Step 1 · Describe scene ${index + 1}`, body: 'Say what happens in plain words: who is there, where they are and what they do. Or let the Director write it for you.', primary: ['Write it for me', writeIt], secondary: ['I\'ll write it myself', () => { setPromptOpen(true); window.setTimeout(() => document.getElementById('sx-prompt-input')?.focus(), 0); }] },
     picture: { title: 'Step 2 · Make a preview picture', body: 'First you get one picture of this scene, for a few credits. Check the faces and the framing before you pay for video. You always see the price first.', primary: ['Make a preview picture', openGenerate] },
-    approve: { title: 'Step 2 · Do you like this picture?', body: 'If it looks right, make it move. If not, try another picture, or change the description first.', primary: ['Looks good, make it move', () => approveAndAnimate(scene.id)], secondary: ['Try another picture', openGenerate] },
+    approve: { title: 'Step 2 · Do you like this picture?', body: `This is your new preview picture. If it looks right, make it move. If not, try another picture, or change the description first.${madeVideo(scene) ? ' Your earlier video is kept under Picture and versions.' : ''}`, primary: ['Looks good, make it move', () => approveAndAnimate(scene.id)], secondary: ['Try another picture', openGenerate] },
     move: { title: 'Step 3 · Make it move', body: `Your picture becomes a ${formatClock(scene?.duration_seconds || 5)} video${controls.dialogue?.trim() ? ', with the line spoken out loud' : ''}. You see the price before anything is charged.`, primary: ['Make it move', openGenerate], secondary: ['Change the picture', () => approveStill(scene.id, false)] },
     working: { title: `Making scene ${index + 1}...`, body: 'This usually takes a minute or two. You can work on other scenes while you wait.' },
     done: scenesDone === scenes.length
@@ -1740,7 +1778,7 @@ function StudioWorkspace() {
                       </span>
                       <span className="sx-scene-time">{formatClock(s.duration_seconds)}{(() => { const c = parseShotDirection(s.shot_direction); return EMOTIONS[c.emotion] ? <span className={`sx-feel is-${c.emotion}`} title={`Viewers should feel ${EMOTIONS[c.emotion].viewer}`}>{EMOTIONS[c.emotion].label} {c.intensity}/10</span> : null; })()}</span>
                       {listMode !== 'compact' && <span className="sx-scene-desc">{s.purpose || s.prompt || 'No description yet.'}</span>}
-                      {!advanced && <span className={`sx-scene-step ${madeVideo(s) ? 'is-done' : ''}`}>{s.status === 'generating' ? 'Making...' : madeVideo(s) ? 'Done' : s.keyframe_approved ? 'Next: make it move' : s.keyframe_url ? 'Next: check the picture' : s.prompt?.trim() ? 'Next: preview picture' : 'Next: describe it'}</span>}
+                      {!advanced && <span className={`sx-scene-step ${stepOf(s) === 'done' ? 'is-done' : ''}`}>{{ working: 'Making...', done: 'Done', move: 'Next: make it move', approve: 'Next: check the new picture', picture: 'Next: preview picture', describe: 'Next: describe it' }[stepOf(s)]}</span>}
                     </span>
                   </button>
                   <div className="sx-scene-more" onClick={(e) => e.stopPropagation()}>
@@ -1768,7 +1806,9 @@ function StudioWorkspace() {
         <section className="sx-center">
           <div className="sx-stage sx-panel" ref={stageRef}>
             <div className={`sx-frame ratio-${aspect.replace(':', 'x')} ${celebrate === scene?.id ? 'is-celebrating' : ''}`}>
-              {scene?.output_url && !scene.output_is_image ? (
+              {scene?.still_pending ? (
+                <img key={`${scene.id}-still`} className="sx-media" src={scene.keyframe_url} alt={`Preview picture for ${scene.title}`} referrerPolicy="no-referrer" />
+              ) : scene?.output_url && !scene.output_is_image ? (
                 <video key={scene.id} ref={videoRef} className="sx-media" src={scene.output_url} poster={scene.thumbnail_url || undefined} playsInline
                   onTimeUpdate={(e) => { const t = e.currentTarget.currentTime; setPlayhead(t); if (scene.start_ms !== null && t >= scene.duration_seconds) { e.currentTarget.pause(); advance(); } }} onEnded={advance} />
               ) : scene?.thumbnail_url ? (
@@ -1787,6 +1827,9 @@ function StudioWorkspace() {
                   <span>{scene.title} · {formatClock(genStartedAt ? (now - genStartedAt) / 1000 : 0)} elapsed</span>
                   <small>You can keep working on other scenes while you wait.</small>
                 </div>
+              )}
+              {scene?.still_pending && scene.status !== 'generating' && (
+                <span className="sx-still-badge">{scene.keyframe_approved ? 'Picture approved · next: make it move' : 'New preview picture · not moving yet'}</span>
               )}
               {celebrate === scene?.id && <div className="sx-reveal" aria-hidden="true"><span>Scene ready</span></div>}
               <div className="sx-stage-top">

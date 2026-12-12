@@ -31,3 +31,18 @@ test('the start page asks one question; the rest has defaults', () => {
   assert.match(b, /validateProjectInput\(effective\(\)\)/);
   assert.match(read('components/studio/StudioTour.js'), /cinex-studio-tour-v2/);
 });
+
+test('a new or remade picture shows in the scene and leads to "make it move"', () => {
+  const s = read('components/studio/Studio.js');
+  assert.match(s, /function stillIsNewest\(keyframeUrl, keyframeAt, versions\)/);
+  assert.match(s, /s\.still_pending \? \(s\.keyframe_approved \? 'move' : 'approve'\)/);
+  assert.match(s, /\{scene\?\.still_pending \? \(\n\s+<img key=\{`\$\{scene\.id\}-still`\}/);
+  assert.match(s, /keyframe_at: new Date\(\)\.toISOString\(\), still_pending: true, thumbnail_url: r\.keyframe_url/);
+});
+
+test('a new video replaces the old one in the scene and the finished episode', () => {
+  const s = read('components/studio/Studio.js');
+  assert.match(s, /async function adoptNewTakes\(ids, fresh\)/);
+  assert.match(s, /updateScene\(id, \{ approve_version: version \}\)/);
+  assert.equal((s.match(/await adoptNewTakes\(/g) || []).length, 3);
+});
