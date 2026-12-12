@@ -30,14 +30,15 @@ test('live quotes use the same price routine and model as the Studio, once per l
   assert.equal(await q('video', 5), 46);
   assert.equal(await q('video', 5), 46);
   assert.equal(calls.length, 2);
-  assert.equal(calls[1].p_model, 'seedance-v1.5-pro-i2v-fast');
+  // Standard is the default video quality.
+  assert.equal(calls[1].p_model, 'gemini-omni-flash-1-2-image-to-video');
   assert.equal(calls[1].p_resolution, '720p');
   assert.ok(calls.every((c) => c.name === 'quote_generation'));
 });
 
 test('the Director returns the estimate and the planner shows it before opening the Studio', async () => {
   const route = await readFile(new URL('../app/api/director/route.js', import.meta.url), 'utf8');
-  assert.match(route, /plan\.estimate = await estimateProduction\(plan\.scenes, liveQuote\(\{ selectOne, callRpc \}\)\)\.catch\(\(\) => null\)/);
+  assert.match(route, /plan\.estimate = await estimateProduction\(plan\.scenes, liveQuote\(\{ selectOne, callRpc, videoTier: body\.fields\?\.video_tier \}\)\)\.catch\(\(\) => null\)/);
   const ui = await readFile(new URL('../components/DemoProjectBuilder.js', import.meta.url), 'utf8');
   assert.match(ui, /The Director planned \{planned\.scenes\} scene/);
   assert.match(ui, /Making all of them costs about \{planned\.estimate\.total_credits\} credits/);

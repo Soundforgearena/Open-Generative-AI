@@ -30,6 +30,7 @@ import { rateLimit } from '../../../lib/rate-limit';
 import { EMOTION_KEYS } from '../../../lib/director/emotion';
 import { normalizeDirectorPlan, SHOT_CRAFT_BRIEF } from '../../../lib/director/plan-normalize.js';
 import { estimateProduction, liveQuote } from '../../../lib/director/production-estimate.js';
+import { cleanVideoTier } from '../../../lib/generation/video-tiers.js';
 import { directorModel } from '../../../lib/openai-models.js';
 
 const DIRECTOR_MODEL = directorModel();
@@ -342,7 +343,8 @@ export async function POST(request) {
       const plan = normalizeDirectorPlan(model.data);
       if (!plan?.scenes?.length) return { response: safeError('Director service is temporarily unavailable.', 502) };
       // Scene count and what making them will cost, shown before any spend.
-      plan.estimate = await estimateProduction(plan.scenes, liveQuote({ selectOne, callRpc })).catch(() => null);
+      plan.estimate = await estimateProduction(plan.scenes, liveQuote({ selectOne, callRpc, videoTier: body.fields?.video_tier })).catch(() => null);
+      if (plan.estimate) plan.estimate.video_tier = cleanVideoTier(body.fields?.video_tier);
       return { usage: model.usage, response: Response.json({ plan }) };
     }));
   } catch (error) {
