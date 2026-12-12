@@ -55,3 +55,21 @@ test('every finished scene can be remade, and an old download is flagged as out 
   assert.match(s, /<dt>Video quality<\/dt>/);
   assert.doesNotMatch(s, /then press Generate\./);
 });
+test('made-up characters match the first approved picture unless the project turns it off', async () => {
+  const { castMatchingOn, castStillPrompt } = await import('../lib/music/likeness.js');
+  assert.equal(castMatchingOn({}), true);
+  assert.equal(castMatchingOn(undefined), true);
+  assert.equal(castMatchingOn({ match_characters: false }), false);
+  const p = castStillPrompt('Mara climbs the lighthouse stairs at dusk.');
+  assert.match(p, /keeps exactly the same face, age, skin tone, hair, build and outfit/);
+  assert.match(p, /add no people the description does not mention/);
+  assert.match(p, /This shot: Mara climbs the lighthouse stairs at dusk\./);
+  const job = read('lib/generation/still-job.js');
+  // Priced as an edit only when a signed reference exists; real faces win.
+  assert.match(job, /const ref = likeness \? null : await resolveCastReference\(sceneId\);/);
+  assert.match(job, /const cast = ref && refUrl \?/);
+  assert.match(job, /const cost = edit \? keyframeCents\(res\)/);
+  assert.match(job, /matches_characters: Boolean\(q\.cast\)/);
+  assert.match(read('app/api/projects/[id]/route.js'), /typeof vi\.match_characters === 'boolean'/);
+  assert.match(read('components/studio/Studio.js'), /Keep characters looking the same in every scene/);
+});

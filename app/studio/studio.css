@@ -723,3 +723,4 @@
   .sx-top-actions .sx-mode-btn { width: auto; padding: 0 10px; font-size: 12px; }
 }
 .sx-still-badge { position: absolute; left: 12px; bottom: 14px; z-index: 3; padding: 6px 10px; border-radius: 999px; background: rgba(8, 9, 11, .82); border: 1px solid #5a4724; color: var(--sx-gold); font-size: 12px; font-weight: 600; }
+.sx-match-toggle { margin: 4px 0 2px; }
