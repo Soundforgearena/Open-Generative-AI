@@ -167,7 +167,7 @@ async function handleAssist(body) {
   };
 }
 
-const PLAN_SCHEMA = { type: 'object', additionalProperties: false, properties: { creative_title: { type: 'string' }, logline: { type: 'string' }, visual_identity: { type: 'object', additionalProperties: false, properties: { palette: { type: 'array', items: { type: 'string' } }, lighting: { type: 'string' }, camera_language: { type: 'string' } }, required: ['palette','lighting','camera_language'] }, characters: { type: 'array', items: { type: 'string' } }, locations: { type: 'array', items: { type: 'string' } }, outfits: { type: 'array', items: { type: 'string' } }, scenes: { type: 'array', items: { type: 'object', additionalProperties: false, properties: { title: { type: 'string' }, purpose: { type: 'string' }, emotion: { type: 'string', enum: EMOTION_KEYS }, intensity: { type: 'integer' }, viewer_feeling: { type: 'string' }, duration_seconds: { type: 'integer' }, shot_direction: { type: 'string' }, prompt: { type: 'string' } }, required: ['title','purpose','emotion','intensity','viewer_feeling','duration_seconds','shot_direction','prompt'] } }, emotional_arc: { type: 'object', additionalProperties: false, properties: { audience_feeling: { type: 'string' }, journey: { type: 'string' } }, required: ['audience_feeling','journey'] } }, required: ['creative_title','logline','visual_identity','characters','locations','outfits','scenes','emotional_arc'] };
+const PLAN_SCHEMA = { type: 'object', additionalProperties: false, properties: { creative_title: { type: 'string' }, logline: { type: 'string' }, visual_identity: { type: 'object', additionalProperties: false, properties: { palette: { type: 'array', items: { type: 'string' } }, lighting: { type: 'string' }, camera_language: { type: 'string' } }, required: ['palette','lighting','camera_language'] }, characters: { type: 'array', items: { type: 'string' } }, locations: { type: 'array', items: { type: 'string' } }, outfits: { type: 'array', items: { type: 'string' } }, scenes: { type: 'array', items: { type: 'object', additionalProperties: false, properties: { title: { type: 'string' }, purpose: { type: 'string' }, emotion: { type: 'string', enum: EMOTION_KEYS }, intensity: { type: 'integer' }, viewer_feeling: { type: 'string' }, duration_seconds: { type: 'integer' }, shot_direction: { type: 'string' }, prompt: { type: 'string' }, dialogue: { type: 'string' } }, required: ['title','purpose','emotion','intensity','viewer_feeling','duration_seconds','shot_direction','prompt','dialogue'] } }, emotional_arc: { type: 'object', additionalProperties: false, properties: { audience_feeling: { type: 'string' }, journey: { type: 'string' } }, required: ['audience_feeling','journey'] } }, required: ['creative_title','logline','visual_identity','characters','locations','outfits','scenes','emotional_arc'] };
 
 // Before any image: how should the audience feel, scene by scene?
 const EMOTION_BRIEF =
@@ -183,11 +183,15 @@ const LANE_BRIEF = {
     'Map scenes to the song: verses carry story or atmosphere, choruses return to the artist\'s performance with bigger, brighter framing, ' +
     'and the final chorus is the visual peak. Alternate performance shots with story and texture shots so the edit can cut on the beat; ' +
     'faster sections get shorter scenes and more camera energy, breakdowns hold longer and stiller. ' +
-    'Give the artist one signature look and one recurring visual motif the audience will remember.',
+    'Give the artist one signature look and one recurring visual motif the audience will remember. ' +
+    'Leave dialogue empty in every scene: the song is the soundtrack.',
   episode:
     'You are planning one episode of a series. Build it like a scripted drama: a hook in the first scene that poses a question, ' +
     'rising conflict scene by scene, a turn or reveal near the end, and a final scene that ends on an unresolved cliffhanger so viewers want the next episode. ' +
     'Keep characters, wardrobe and places consistent so the series feels continuous. ' +
+    'Characters speak: give scenes where someone talks a dialogue line, the exact words the on-screen character says aloud, ' +
+    'written like a screenwriter: subtext over exposition, natural spoken rhythm, one line per shot that fits its duration (about two and a half words per second, never more than 25 words). ' +
+    'The prompt must show that character on screen, facing the camera or in profile, mouth visible. Leave dialogue empty for silent, visual beats. ' +
     'If the brief frames the episode for 9:16, plan a vertical drama: the hook lands within three seconds, ' +
     'favour close-ups and medium close-ups with faces and key action in the centre third of the frame, ' +
     'keep each scene to one clear beat of conflict or emotion, and make every scene a reason to keep watching.',

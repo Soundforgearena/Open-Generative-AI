@@ -53,11 +53,12 @@ export async function POST(request) {
           // The Director's emotional read becomes structured shot settings
           // (feeling, strength and the camera that suits it); its own
           // written direction is kept as notes.
-          shot_direction: EMOTION_KEYS.includes(scene.emotion)
+          shot_direction: EMOTION_KEYS.includes(scene.emotion) || (lane !== 'music_video' && String(scene.dialogue || '').trim())
             ? serializeShotDirection({
-              ...cameraFor(scene.emotion, { sung: false }),
-              emotion: scene.emotion,
+              ...(EMOTION_KEYS.includes(scene.emotion) ? { ...cameraFor(scene.emotion, { sung: false }), emotion: scene.emotion } : {}),
               intensity: sceneIntensity(scene.intensity),
+              // The line the character speaks; the take is then made with sound.
+              dialogue: lane === 'music_video' ? '' : scene.dialogue,
               notes: String(scene.shot_direction || '').slice(0, 2000),
             })
             : scene.shot_direction || null,
