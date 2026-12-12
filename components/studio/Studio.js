@@ -55,6 +55,7 @@ import {
   serializeShotDirection,
   timelineOffsets,
   waveformBars,
+  quotedSpeech,
 } from '@/lib/studio/studio-model';
 import { demoStudioData } from '@/lib/studio/demo-studio';
 import { EMOTIONS, EMOTION_KEYS, cameraFor } from '@/lib/director/emotion';
@@ -1883,7 +1884,9 @@ function StudioWorkspace() {
                       onChange={(e) => patchControls({ dialogue: e.target.value })} />
                   </label>
                   <p className="sx-hint">
-                    {controls.dialogue?.trim()
+                    {!controls.dialogue?.trim() && (quotedSpeech(scene?.prompt) || quotedSpeech(controls.notes))
+                      ? `From your description, the character says: "${quotedSpeech(scene?.prompt) || quotedSpeech(controls.notes)}". The take has sound with lip sync, which costs a little more. Type a different line here to change it.`
+                      : controls.dialogue?.trim()
                       ? 'The character speaks this line with lip sync, and the take has sound. Sound costs more: the price before you animate includes it. One short line fits a shot (about 12 words for 5 seconds).'
                       : 'Leave empty for a silent shot. Add a line and the character says it on camera, in sync.'}
                   </p>

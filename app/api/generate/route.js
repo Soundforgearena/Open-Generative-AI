@@ -29,7 +29,7 @@ import { runStillJob } from '../../../lib/generation/still-job.js';
 import { retryState } from '../../../lib/generation/busy-retry.js';
 import { BEAT_DANCE_MODEL, beatAspect, beatDanceFor, beatDancePrompt } from '../../../lib/music/beat-dance.js';
 import { sliceForBeatDance } from '../../../lib/music/beat-slice.js';
-import { dialoguePrompt, parseShotDirection } from '../../../lib/studio/studio-model.js';
+import { dialoguePrompt, parseShotDirection, sceneDialogue } from '../../../lib/studio/studio-model.js';
 import { performWords } from '../../../lib/director/emotion.js';
 import { MOTION_MAX_MS, MOTION_MIN_MS, MOTION_MODEL, motionPrompt, sceneMotion, trimMotionClip } from '../../../lib/music/motion.js';
 import { swapNotice, swapRealPeople } from '../../../lib/moderation/likeness-swap.js';
@@ -269,7 +269,7 @@ export async function POST(request) {
     const plainStillTake = (fromStill || likeness) && !perform && !motion && !beat && !lipSync;
     const speechScene = fromStill || likeness?.scene || null;
     const spoken = plainStillTake && speaksDialogue(model) && speechScene && !speechScene.lip_sync
-      ? dialoguePrompt(parseShotDirection(speechScene.shot_direction))
+      ? spokenLinePrompt(speechScene)
       : '';
 
     // Server-side price rule. Only active, customer-visible models are allowed.
@@ -762,4 +762,11 @@ export async function POST(request) {
     console.error('generate route', err);
     return safeError('Generation could not be started.', 500);
   }
+}
+
+/** The scene's line (Dialogue box, else a quoted line in its description or notes) as prompt text. */
+function spokenLinePrompt(scene) {
+  const controls = parseShotDirection(scene.shot_direction);
+  const dialogue = sceneDialogue({ prompt: scene.prompt, controls });
+  return dialogue ? dialoguePrompt({ ...controls, dialogue }) : '';
 }

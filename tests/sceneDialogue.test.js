@@ -51,10 +51,35 @@ test('Director plans keep each scene line', () => {
 
 test('the generate route sends, prices and moderates the same stored line', async () => {
   const src = await readFile(new URL('../app/api/generate/route.js', import.meta.url), 'utf8');
-  assert.match(src, /dialoguePrompt\(parseShotDirection\(speechScene\.shot_direction\)\)/);
+  assert.match(src, /spokenLinePrompt\(speechScene\)/);
   assert.match(src, /audio: Boolean\(spoken\)/);
   assert.match(src, /generate_audio: Boolean\(spoken\)/);
   assert.match(src, /const promptText = `\$\{typeof input\?\.prompt === 'string' \? input\.prompt : ''\}\$\{spoken \?/);
   const projects = await readFile(new URL('../app/api/projects/route.js', import.meta.url), 'utf8');
   assert.match(projects, /dialogue: lane === 'music_video' \? '' : scene\.dialogue/);
+});
+
+test('a line written in the shot description is spoken when the Dialogue box is empty', async () => {
+  const { quotedSpeech, sceneDialogue } = await import('../lib/studio/studio-model.js');
+  assert.equal(quotedSpeech('He smirks and says, "Wrong night."'), 'Wrong night.');
+  assert.equal(quotedSpeech('She whispers: “Run.” Then he yells "Now!"'), 'Run. Now!');
+  // Writing in the frame is never voiced.
+  assert.equal(quotedSpeech('A neon sign saying "OPEN" buzzes'), '');
+  assert.equal(quotedSpeech('Title card "Episode 1"'), '');
+  // The Dialogue box wins; notes are the last place looked.
+  assert.equal(sceneDialogue({ prompt: 'He says "A"', controls: { dialogue: 'B' } }), 'B');
+  assert.equal(sceneDialogue({ prompt: 'He stares.', controls: { notes: 'then asks "Why?"' } }), 'Why?');
+  assert.equal(sceneDialogue({ prompt: 'He stares.', controls: {} }), '');
+});
+
+test('spoken words are not lettered onto signs', async () => {
+  const { signWords } = await import('../lib/director/signage.js');
+  assert.deepEqual(signWords('He walks in saying "Hey"'), []);
+  assert.deepEqual(signWords('A neon sign saying "OPEN"'), ['OPEN']);
+});
+
+test('generate route voices a quoted line from the stored scene', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../app/api/generate/route.js', import.meta.url), 'utf8');
+  assert.match(src, /sceneDialogue\(\{ prompt: scene\.prompt, controls \}\)/);
 });
