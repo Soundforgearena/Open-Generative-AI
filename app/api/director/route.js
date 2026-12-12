@@ -29,6 +29,7 @@ import {
 import { rateLimit } from '../../../lib/rate-limit';
 import { EMOTION_KEYS } from '../../../lib/director/emotion';
 import { normalizeDirectorPlan, SHOT_CRAFT_BRIEF } from '../../../lib/director/plan-normalize.js';
+import { estimateProduction, liveQuote } from '../../../lib/director/production-estimate.js';
 
 const DIRECTOR_MODEL = process.env.OPENAI_DIRECTOR_MODEL || 'gpt-5';
 
@@ -177,9 +178,18 @@ const EMOTION_BRIEF =
 
 const LANE_BRIEF = {
   music_video:
-    'You are planning a music video: prioritise performance beats, rhythm-led cutting and a strong visual hook.',
+    'You are planning a music video. Open on the strongest image within the first two seconds. ' +
+    'Map scenes to the song: verses carry story or atmosphere, choruses return to the artist\'s performance with bigger, brighter framing, ' +
+    'and the final chorus is the visual peak. Alternate performance shots with story and texture shots so the edit can cut on the beat; ' +
+    'faster sections get shorter scenes and more camera energy, breakdowns hold longer and stiller. ' +
+    'Give the artist one signature look and one recurring visual motif the audience will remember.',
   episode:
-    'You are planning an episode of a series: prioritise story structure, character arc and scene-to-scene continuity.',
+    'You are planning one episode of a series. Build it like a scripted drama: a hook in the first scene that poses a question, ' +
+    'rising conflict scene by scene, a turn or reveal near the end, and a final scene that ends on an unresolved cliffhanger so viewers want the next episode. ' +
+    'Keep characters, wardrobe and places consistent so the series feels continuous. ' +
+    'If the brief frames the episode for 9:16, plan a vertical drama: the hook lands within three seconds, ' +
+    'favour close-ups and medium close-ups with faces and key action in the centre third of the frame, ' +
+    'keep each scene to one clear beat of conflict or emotion, and make every scene a reason to keep watching.',
 };
 
 function errorMessage(result) {
@@ -326,6 +336,8 @@ export async function POST(request) {
       if (!model) return { response: safeError('Director service is temporarily unavailable.', 502) };
       const plan = normalizeDirectorPlan(model.data);
       if (!plan?.scenes?.length) return { response: safeError('Director service is temporarily unavailable.', 502) };
+      // Scene count and what making them will cost, shown before any spend.
+      plan.estimate = await estimateProduction(plan.scenes, liveQuote({ selectOne, callRpc })).catch(() => null);
       return { usage: model.usage, response: Response.json({ plan }) };
     }));
   } catch (error) {

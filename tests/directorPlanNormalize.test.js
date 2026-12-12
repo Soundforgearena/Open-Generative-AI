@@ -20,12 +20,13 @@ test('every planned shot fits what the video model can make in one take', () => 
   assert.equal(shotSeconds(12), SHOT_MAX_SECONDS);
   assert.equal(shotSeconds(30), SHOT_MAX_SECONDS);
   assert.equal(shotSeconds(1), SHOT_MIN_SECONDS);
+  assert.equal(SHOT_MIN_SECONDS, 4);
   assert.equal(shotSeconds(5), 5);
   assert.equal(shotSeconds(7.6), 8);
   assert.equal(shotSeconds('x'), 5);
   assert.equal(shotSeconds(undefined), 5);
   const p = normalizeDirectorPlan(plan([scene({ duration_seconds: 20 }), scene({ duration_seconds: 2 })]));
-  assert.deepEqual(p.scenes.map((s) => s.duration_seconds), [10, 3]);
+  assert.deepEqual(p.scenes.map((s) => s.duration_seconds), [10, 4]);
   // The Studio's "Generate all" no longer skips any Director scene.
   assert.ok(p.scenes.every((s) => s.duration_seconds <= 10));
 });
@@ -52,7 +53,7 @@ test('empty scenes are dropped and text is trimmed; non-plans are rejected', () 
 });
 
 test('the Director is briefed for standalone, continuous, consistent shots', async () => {
-  assert.match(SHOT_CRAFT_BRIEF, /ONE continuous camera shot of 3 to 10 seconds/);
+  assert.match(SHOT_CRAFT_BRIEF, /ONE continuous camera shot of 4 to 10 seconds/);
   assert.match(SHOT_CRAFT_BRIEF, /split it into several scenes/);
   assert.match(SHOT_CRAFT_BRIEF, /word for word/);
   assert.match(SHOT_CRAFT_BRIEF, /one camera move/);
@@ -63,4 +64,13 @@ test('the Director is briefed for standalone, continuous, consistent shots', asy
   assert.match(route, /if \(!plan\?\.scenes\?\.length\) return \{ response: safeError/);
   const projects = await readFile(new URL('../app/api/projects/route.js', import.meta.url), 'utf8');
   assert.equal((projects.match(/sceneIntensity\(scene\.intensity\)/g) || []).length, 2);
+});
+
+test('the Director is briefed in series drama, vertical drama and music-video craft', async () => {
+  const route = await readFile(new URL('../app/api/director/route.js', import.meta.url), 'utf8');
+  assert.match(route, /hook in the first scene/);
+  assert.match(route, /unresolved cliffhanger/);
+  assert.match(route, /If the brief frames the episode for 9:16, plan a vertical drama/);
+  assert.match(route, /choruses return to the artist\\'s performance/);
+  assert.match(route, /cut on the beat/);
 });
