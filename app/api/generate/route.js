@@ -23,13 +23,14 @@ import { projectSong, sliceSongForScene } from '../../../lib/music/audio.js';
 import { blockedMessage, moderate } from '../../../lib/moderation/moderate.js';
 import { handleModeration } from '../../../lib/moderation/cases.js';
 import { blockedPayload, suggestSafeAlternative } from '../../../lib/moderation/alternative.js';
-import { FaceMismatchError, StillQualityError, LIKENESS_VIDEO_MODEL, LIP_SYNC_MODEL, PERFORM_AUDIO_MIN_MS, PERFORM_MAX_MS, PERFORM_MIN_MS, PERFORM_MODEL, keyframeCents, likenessMotionPrompt, SAFETY_RULE, makeKeyframe, performPrompt, resolveSceneLikeness } from '../../../lib/music/likeness.js';
+import { FaceMismatchError, StillQualityError, LIP_SYNC_MODEL, PERFORM_AUDIO_MIN_MS, PERFORM_MAX_MS, PERFORM_MIN_MS, PERFORM_MODEL, keyframeCents, likenessMotionPrompt, SAFETY_RULE, makeKeyframe, performPrompt, resolveSceneLikeness } from '../../../lib/music/likeness.js';
 import { PLAN_PRICING_POLICY, planCodeFor, planCredits } from '../../../lib/billing/plan-pricing.js';
 import { runStillJob } from '../../../lib/generation/still-job.js';
 import { retryState } from '../../../lib/generation/busy-retry.js';
 import { BEAT_DANCE_MODEL, beatAspect, beatDanceFor, beatDancePrompt } from '../../../lib/music/beat-dance.js';
 import { sliceForBeatDance } from '../../../lib/music/beat-slice.js';
 import { dialoguePrompt, parseShotDirection, sceneDialogue } from '../../../lib/studio/studio-model.js';
+import { clipSeconds, isTierVideoModel, projectVideoTier, tierVideoPayload, videoModelForTier } from '../../../lib/generation/video-tiers.js';
 import { performWords } from '../../../lib/director/emotion.js';
 import { MOTION_MAX_MS, MOTION_MIN_MS, MOTION_MODEL, motionPrompt, sceneMotion, trimMotionClip } from '../../../lib/music/motion.js';
 import { swapNotice, swapRealPeople } from '../../../lib/moderation/likeness-swap.js';
@@ -216,7 +217,7 @@ export async function POST(request) {
     let likeness = null;
     if (operation === 'video' && sceneId) {
       likeness = await resolveSceneLikeness(sceneId);
-      if (likeness) model = LIKENESS_VIDEO_MODEL;
+      if (likeness) model = await projectVideoModel(likeness.scene?.project_id);
     }
 
     // Step 2: animate the approved still. Sung scenes of 5 s or more become
@@ -232,7 +233,8 @@ export async function POST(request) {
         return safeError("Approve this scene's still first, then animate it.", 409);
       }
       fromStill = sc;
-      model = LIKENESS_VIDEO_MODEL;
+      // The project's chosen video quality (Budget / Standard / Premium).
+      model = await projectVideoModel(sc.project_id);
       const windowMs = Number(sc.end_ms) - Number(sc.start_ms);
       // engine 'two_step' = the fallback when the singing model is busy:
       // clip from the still, then a separate lip sync (priced separately).
@@ -284,8 +286,8 @@ export async function POST(request) {
     // top-level values that can disagree with the provider payload.
     const requestedSeconds = Number(input.duration_seconds ?? input.duration ?? requestedDuration);
     const durationSeconds = lipSync ? lipSync.seconds : perform ? perform.seconds : motion ? motion.seconds : beat ? beat.seconds
-      // Seedance 1.5 Pro makes 4-12 s clips; price exactly what is sent.
-      : model === LIKENESS_VIDEO_MODEL ? Math.min(12, Math.max(4, Math.ceil(requestedSeconds || 5)))
+      // Tier video models make 4-12 s clips here; price exactly what is sent.
+      : isTierVideoModel(model) ? clipSeconds(requestedSeconds)
       : requestedSeconds;
     const resolution = input.resolution ?? requestedResolution;
     let referenceCount;
@@ -643,20 +645,16 @@ export async function POST(request) {
         prompt: performPrompt(performWords(parseShotDirection(perform.scene.shot_direction).emotion)),
         image_url: firstFrame,
         audio_url: slice.url,
-      } : (likeness || fromStill) ? {
-        // Seedance 1.5 Pro (fast): most reliable image-to-video on MUAPI
-        // (99.4%), keeps the still's face, composition and light.
-        // The spoken line goes last and is never cut off by the length cap.
-        prompt: spoken
-          ? `${(likeness ? likenessMotionPrompt(input.prompt) : `${String(input.prompt || '').slice(0, 1850)} ${SAFETY_RULE}`).slice(0, 1990 - spoken.length)} ${spoken}`
-          : (likeness ? likenessMotionPrompt(input.prompt) : `${String(input.prompt || '').slice(0, 1850)} ${SAFETY_RULE}`).slice(0, 2000),
-        image_url: firstFrame,
+      } : (likeness || fromStill) ? tierVideoPayload(model, {
+        // Keeps the still's face, composition and light; the spoken line
+        // goes last and is never cut off by the length cap.
+        prompt: likeness ? likenessMotionPrompt(input.prompt) : `${String(input.prompt || '').slice(0, 1850)} ${SAFETY_RULE}`,
+        image: firstFrame,
         duration: durationSeconds,
-        resolution: resolution === '720p' ? '720p' : '1080p',
-        aspect_ratio: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'].includes(input.aspect_ratio) ? input.aspect_ratio : '16:9',
-        generate_audio: Boolean(spoken),
-        camera_fixed: false,
-      } : lipSync ? {
+        resolution,
+        aspectRatio: input.aspect_ratio,
+        spoken,
+      }) : lipSync ? {
         video_url: lipSync.source.output_url,
         audio_url: slice.url,
       } : {
@@ -698,7 +696,7 @@ export async function POST(request) {
           'generation_requests',
           { id: `eq.${jobId}` },
           // The input is kept so a "provider busy" failure can be resubmitted.
-          { provider_request_id: providerRequestId, status: 'running', output: retryState({ endpoint: providerEndpoint, input: canonicalInput, primaryModel: providerEndpoint, audioSeconds: perform ? perform.seconds : lipSync ? lipSync.seconds : null }) }
+          { provider_request_id: providerRequestId, status: 'running', output: retryState({ endpoint: providerEndpoint, input: canonicalInput, primaryModel: providerEndpoint, audioSeconds: perform ? perform.seconds : lipSync ? lipSync.seconds : null, speaking: Boolean(spoken) }) }
         );
         persisted = update.ok;
         if (!persisted && attempt < 2) {
@@ -769,4 +767,11 @@ function spokenLinePrompt(scene) {
   const controls = parseShotDirection(scene.shot_direction);
   const dialogue = sceneDialogue({ prompt: scene.prompt, controls });
   return dialogue ? dialoguePrompt({ ...controls, dialogue }) : '';
+}
+
+/** The image-to-video model for a project's chosen video quality. */
+async function projectVideoModel(projectId) {
+  if (!projectId) return videoModelForTier();
+  const project = await selectOne('projects', { id: `eq.${projectId}` }, 'id,visual_identity').catch(() => null);
+  return videoModelForTier(projectVideoTier(project));
 }

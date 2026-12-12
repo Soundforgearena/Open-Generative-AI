@@ -2,6 +2,7 @@ import { guard, insertRows, selectRows, safeError } from '../../../lib/cinexvide
 import { EMOTION_KEYS, cameraFor, emotionNote } from '../../../lib/director/emotion';
 import { serializeShotDirection } from '../../../lib/studio/studio-model';
 import { sceneIntensity } from '../../../lib/director/plan-normalize.js';
+import { cleanVideoTier } from '../../../lib/generation/video-tiers.js';
 
 /** List the signed-in user's projects. */
 export async function GET(request) {
@@ -32,7 +33,8 @@ export async function POST(request) {
       lane,
       title: plan?.creative_title || body.title || 'Untitled project',
       logline: plan?.logline || null,
-      visual_identity: plan?.visual_identity || {},
+      // The video quality picked on the Start page (Standard if none).
+      visual_identity: { ...(plan?.visual_identity || {}), video_tier: cleanVideoTier(body.video_tier ?? plan?.visual_identity?.video_tier) },
       director_plan: plan,
       status: plan ? 'in_production' : 'draft',
     });

@@ -785,6 +785,62 @@ button {
   gap: 14px;
 }
 
+.cinex-tier-picker {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.cinex-tier-picker legend {
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+
+.cinex-tier-options {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.cinex-tier-option {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid rgba(239, 204, 130, 0.25);
+  background: rgba(7, 10, 16, 0.74);
+  cursor: pointer;
+}
+
+.cinex-tier-option:focus-within,
+.cinex-tier-option.is-chosen {
+  border-color: var(--cinex-gold);
+  outline: 2px solid rgba(246, 181, 75, 0.25);
+}
+
+.cinex-tier-option input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.cinex-tier-option span {
+  color: var(--cinex-muted);
+  font-size: 0.86rem;
+}
+
+.cinex-tier-option em {
+  font-style: normal;
+  font-size: 0.82rem;
+  color: var(--cinex-gold);
+}
+
+@media (max-width: 720px) {
+  .cinex-tier-options {
+    grid-template-columns: 1fr;
+  }
+}
+
 .cinex-form-optional {
   color: var(--cinex-muted);
   font-size: 0.78rem;
