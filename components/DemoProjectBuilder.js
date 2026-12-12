@@ -36,6 +36,8 @@ export default function DemoProjectBuilder({ sourceType = 'idea', template, onCr
   const [confirmPlan, setConfirmPlan] = useState(false);
   const [planning, setPlanning] = useState(false);
   const [needsCredits, setNeedsCredits] = useState(false);
+  // The planned episode, shown with its scene count and cost before the Studio.
+  const [planned, setPlanned] = useState(null);
   useEffect(() => {
     if (demoModeEnabled) return;
     getDirectorPricing().then(setPricing).catch(() => setPricing(null));
@@ -89,8 +91,7 @@ export default function DemoProjectBuilder({ sourceType = 'idea', template, onCr
         },
       });
       setConfirmPlan(false);
-      setMessage(`The Director planned ${plan.scenes.length} scenes. Opening the Studio...`);
-      openStudio(result.project_id);
+      setPlanned({ projectId: result.project_id, scenes: plan.scenes.length, estimate: plan.estimate || null });
     } catch (planError) {
       if (planError.data?.blocked) {
         const block = planError.data.block || {};
@@ -241,6 +242,23 @@ export default function DemoProjectBuilder({ sourceType = 'idea', template, onCr
             <div className="cinex-plan-actions">
               <button type="button" className="cinex-route-primary" disabled={planning || !canAffordPlan} onClick={runPlan}>{planning ? 'Planning...' : `Confirm · max ${planPrice?.max_credits ?? 23} credits`}</button>
               <button type="button" className="cinex-route-secondary-link" disabled={planning} onClick={() => setConfirmPlan(false)}>Cancel</button>
+            </div>
+          </div>
+        )}
+        {planned && (
+          <div className="cinex-plan-confirm" role="dialog" aria-label="Your planned episode">
+            <strong>The Director planned {planned.scenes} scene{planned.scenes === 1 ? '' : 's'}{planned.estimate ? ` · about ${planned.estimate.total_seconds} seconds` : ''}</strong>
+            {planned.estimate ? (
+              <span>
+                Making all of them costs about {planned.estimate.total_credits} credits (${planned.estimate.usd.toFixed(2)}):
+                {' '}{planned.estimate.still_credits} for the stills you approve first, then {planned.estimate.video_credits} to animate them at 720p.
+                Nothing is charged until you confirm each step in the Studio. For a series, expect about this much per episode.
+              </span>
+            ) : (
+              <span>The Studio shows the exact price of each scene before anything is charged.</span>
+            )}
+            <div className="cinex-plan-actions">
+              <button type="button" className="cinex-route-primary" onClick={() => openStudio(planned.projectId)}>Open in the Studio</button>
             </div>
           </div>
         )}
