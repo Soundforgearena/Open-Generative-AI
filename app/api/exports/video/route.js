@@ -18,6 +18,7 @@ import {
 import { RenderBusyError, RenderDiskError, renderFinishedVideo, renderQueueState, safeFileName } from '../../../../lib/exports/render-video.js';
 import { rateLimit } from '../../../../lib/rate-limit';
 import { chooseTakes } from '../../../../lib/exports/choose-takes.js';
+import { parseShotDirection } from '../../../../lib/studio/studio-model.js';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -58,7 +59,7 @@ export async function POST(request) {
   const project = body.project_id ? await selectOne('projects', { id: `eq.${body.project_id}` }, 'id,owner_id,title,lane,final_cut') : null;
   if (!canWrite(project, { user })) return safeError('Project not found.', 404);
 
-  const scenes = await selectRows('scenes', { project_id: `eq.${project.id}`, order: 'position.asc' }, 'id,position,title,duration_seconds,start_ms,end_ms,lip_sync');
+  const scenes = await selectRows('scenes', { project_id: `eq.${project.id}`, order: 'position.asc' }, 'id,position,title,duration_seconds,start_ms,end_ms,lip_sync,shot_direction');
   if (!scenes.length) return safeError('Add and generate scenes before downloading your video.', 409);
   const versions = await selectRows(
     'scene_versions',
@@ -163,7 +164,7 @@ export async function POST(request) {
     const readable = takes.map((t) => ({ ...t, url: resolveMedia(t.url, { expiresIn: PROVIDER_TTL_SECONDS }) }));
     // Episodes keep each scene's own sound (dialogue) and duck the music under
     // it; music videos use the song as the whole soundtrack.
-    rendered = await renderFinishedVideo({ takes: readable, soundtrackUrl, watermark: !clean, audioMix: project.lane === 'music_video' ? 'replace' : 'duck' });
+    rendered = await renderFinishedVideo({ takes: readable, soundtrackUrl, watermark: !clean, audioMix: project.lane === 'music_video' ? 'replace' : 'duck', intensities: takes.map((t) => parseShotDirection(scenes.find((sc) => sc.id === t.scene_id)?.shot_direction).intensity) });
   } catch (err) {
     if (reservation) {
       const released = await callRpc('release_reservation_v2', { p_reservation_id: reservation.id, p_reason: 'export_failed' });
