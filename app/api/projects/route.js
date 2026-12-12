@@ -1,6 +1,7 @@
 import { guard, insertRows, selectRows, safeError } from '../../../lib/cinexvideo-server';
 import { EMOTION_KEYS, cameraFor, emotionNote } from '../../../lib/director/emotion';
 import { serializeShotDirection } from '../../../lib/studio/studio-model';
+import { sceneIntensity } from '../../../lib/director/plan-normalize.js';
 
 /** List the signed-in user's projects. */
 export async function GET(request) {
@@ -46,7 +47,7 @@ export async function POST(request) {
           position: index + 1,
           title: scene.title || `Scene ${index + 1}`,
           purpose: EMOTION_KEYS.includes(scene.emotion)
-            ? `${emotionNote({ emotion: scene.emotion, intensity: Math.min(10, Math.max(1, Number(scene.intensity) || 6)), why: '' })} ${scene.viewer_feeling ? `${String(scene.viewer_feeling).slice(0, 300)} ` : ''}${scene.purpose || ''}`.trim().slice(0, 5000)
+            ? `${emotionNote({ emotion: scene.emotion, intensity: sceneIntensity(scene.intensity), why: '' })} ${scene.viewer_feeling ? `${String(scene.viewer_feeling).slice(0, 300)} ` : ''}${scene.purpose || ''}`.trim().slice(0, 5000)
             : scene.purpose || null,
           duration_seconds: Math.min(Math.max(Number(scene.duration_seconds) || 8, 1), 600),
           // The Director's emotional read becomes structured shot settings
@@ -56,7 +57,7 @@ export async function POST(request) {
             ? serializeShotDirection({
               ...cameraFor(scene.emotion, { sung: false }),
               emotion: scene.emotion,
-              intensity: Number(scene.intensity) || 6,
+              intensity: sceneIntensity(scene.intensity),
               notes: String(scene.shot_direction || '').slice(0, 2000),
             })
             : scene.shot_direction || null,
