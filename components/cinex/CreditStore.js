@@ -97,7 +97,7 @@ export default function CreditStore({ notify, onClose }) {
             Sandbox mode: use Stripe test card 4242 4242 4242 4242 with any future date and CVC. No real money is charged.
           </p>
         )}
-        {enabled && packs && (
+        {enabled && (packs?.length > 0 || plans.length > 0) && (
           <label className="cinex-refund-consent">
             <input
               type="checkbox"
