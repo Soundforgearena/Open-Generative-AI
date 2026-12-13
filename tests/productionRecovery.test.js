@@ -42,7 +42,7 @@ test('generation uses one v2 reservation and checks ownership', async () => {
   assert.match(route, /mark_generation_started/);
   assert.match(route, /if \(providerRequestId\)/);
   assert.match(route, /'pixverse-v6': 'pixverse-v6-t2v'/);
-  assert.match(route, /'x-api-key': apiKey/);
+  assert.match(route, /submitWithFailover\(\{/);
   assert.equal(route.includes('Authorization:'), false);
   assert.match(route, /quote_only: quoteOnly/);
   assert.match(route, /confirmed_max_credits: confirmedMaxCredits/);
@@ -74,7 +74,9 @@ test('all MUAPI provider calls use the provider API key header', async () => {
   const generate = await read('app/api/generate/route.js');
   const jobs = await read('app/api/jobs/[requestId]/route.js');
   const reconcile = await read('app/api/admin/cron/reconcile/route.js');
-  for (const route of [generate, jobs, reconcile]) {
+  const submit = await read('lib/generation/failover.js');
+  assert.match(generate, /submitWithFailover\(\{/);
+  for (const route of [submit, jobs, reconcile]) {
     assert.match(route, /'x-api-key': apiKey/);
     assert.equal(route.includes('Authorization:'), false);
   }

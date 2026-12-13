@@ -119,7 +119,8 @@ test('failed copies back off; files the provider lost are not retried', () => {
 test('every reader signs stored media; nothing signed is written to the database', () => {
   const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
   assert.match(read('../app/api/projects/[id]/route.js'), /keyframe_url: resolveMedia\(scene\.keyframe_url\)/);
-  assert.match(read('../app/api/generate/route.js'), /body: JSON\.stringify\(resolveInputMedia\(canonicalInput\)\)/);
+  assert.match(read('../app/api/generate/route.js'), /input: canonicalInput,/);
+  assert.match(read('../lib/generation/failover.js'), /body: JSON\.stringify\(resolveInputMedia\(body\)\)/);
   assert.match(read('../lib/generation/busy-retry.js'), /JSON\.stringify\(resolveInputMedia\(state\.input\)\)/);
   assert.match(read('../app/api/exports/video/route.js'), /resolveMedia\(t\.url, \{ expiresIn: PROVIDER_TTL_SECONDS \}\)/);
   assert.match(read('../app/api/jobs/[requestId]/route.js'), /archiveSoon\('take'/);

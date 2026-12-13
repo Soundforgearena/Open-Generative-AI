@@ -18,6 +18,7 @@ import { rateLimit } from '../../../../lib/rate-limit';
 import { muapiOutput, firstOutputUrl } from '../../../../lib/providers/muapi-output.js';
 import { attemptIsStuck, handleFailover } from '../../../../lib/generation/failover.js';
 import { currentRequestId, handleBusyFailure } from '../../../../lib/generation/busy-retry.js';
+import { canRemakeTake, checkTakeQuality, handleQualityRemake } from '../../../../lib/generation/take-quality.js';
 
 function normaliseStatus(raw) {
   const value = String(raw || '').toLowerCase();
@@ -113,10 +114,19 @@ export async function GET(request, { params }) {
     // the super admin's review queue.
     let blockedTake = null;
     if (status === 'completed' && outputUrl) {
-      const verdict = await checkTakeOnce(job.id, outputUrl);
+      const verdict = await checkTakeOnce(job.id, outputUrl, { quality: canRemakeTake(job.output?.busy_retry) ? checkTakeQuality : null });
       if (verdict.pending) return Response.json({ status: 'running', output_url: null, scene_version: job.scene_version, checking: true });
       await handleModeration(verdict, { userId: user.id, kind: 'take', where: `take_${job.operation || 'video'}`, projectId: job.project_id || null, sceneId: job.scene_id || null, mediaUrl: outputUrl }, { insertRows, updateRows });
       if (!verdict.allowed) blockedTake = verdict;
+      // A take that looks broken (melted face, extra limbs, a face that
+      // changes person) is remade once on the same model at no extra cost.
+      // The remake is delivered whatever it looks like: never block.
+      if (!blockedTake && verdict.quality?.ok === false) {
+        const remake = await handleQualityRemake({ job, reason: verdict.quality.reason, base, apiKey, updateRows, insertRows });
+        if (remake.action !== 'none') {
+          return Response.json({ status: 'running', output_url: null, scene_version: job.scene_version, remaking: true, note: 'That take looked unnatural, so we are remaking it for free.' });
+        }
+      }
     }
     if (status === 'completed' && outputUrl && !blockedTake) {
       const costNormalized = normalizeMuapiCost({

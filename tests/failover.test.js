@@ -83,7 +83,8 @@ test('routes use the reliable models, fail over, and stills have backups', () =>
   assert.match(jobs, /if \(!attemptIsStuck\(job\)\)/);
   assert.equal((jobs.match(/handleFailover\(\{ job, base, apiKey, updateRows, insertRows \}\)/g) || []).length, 2);
   const gen = read('app/api/generate/route.js');
-  assert.match(gen, /primaryModel: providerEndpoint, audioSeconds:/);
+  assert.match(gen, /primaryModel: providerEndpointFor\(model\), audioSeconds:/);
+  assert.match(gen, /const submitted = await submitWithFailover\(\{/);
   assert.match(gen, /tierVideoPayload\(model, \{[\s\S]*?image: firstFrame,\n\s+duration: durationSeconds,/);
   const likeness = read('lib/music/likeness.js');
   assert.match(likeness, /KEYFRAME_FALLBACK_MODEL = 'bytedance-seedream-v4\.5-edit'/);
