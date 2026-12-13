@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { getCreditPacks, getSubscription, startCheckout, startSubscription } from '@/lib/cinexvideo-client';
 
 const money = (cents) => `$${(cents / 100).toFixed(0)}`;
@@ -12,6 +13,7 @@ export default function CreditStore({ notify, onClose }) {
   const [busy, setBusy] = useState('');
   const [plans, setPlans] = useState([]);
   const [subscription, setSubscription] = useState(null);
+  const [agreed, setAgreed] = useState(false);
   const closeRef = useRef(null);
 
   useEffect(() => {
@@ -42,7 +44,7 @@ export default function CreditStore({ notify, onClose }) {
   async function subscribe(code) {
     setBusy(`plan:${code}`);
     try {
-      const { url } = await startSubscription(code);
+      const { url } = await startSubscription(code, agreed);
       window.location.assign(url);
     } catch (err) {
       notify(err.message);
@@ -53,7 +55,7 @@ export default function CreditStore({ notify, onClose }) {
   async function buy(code) {
     setBusy(code);
     try {
-      const { url } = await startCheckout(code);
+      const { url } = await startCheckout(code, agreed);
       // Full-page redirect to Stripe's hosted page — card details never touch
       // this app.
       window.location.assign(url);
@@ -95,6 +97,20 @@ export default function CreditStore({ notify, onClose }) {
             Sandbox mode: use Stripe test card 4242 4242 4242 4242 with any future date and CVC. No real money is charged.
           </p>
         )}
+        {enabled && packs && (
+          <label className="cinex-refund-consent">
+            <input
+              type="checkbox"
+              checked={agreed}
+              onChange={(event) => setAgreed(event.target.checked)}
+            />
+            <span>
+              I want my credits added right away. I understand that once I use any credits, this
+              purchase can&apos;t be refunded. Unused purchases can be refunded within 14 days. See the{' '}
+              <Link href="/refunds" target="_blank">Refund and Credit Policy</Link>.
+            </span>
+          </label>
+        )}
         {!packs ? (
           <p className="cinex-credit-store-note" role="status">Loading credit packs...</p>
         ) : !enabled ? (
@@ -118,7 +134,7 @@ export default function CreditStore({ notify, onClose }) {
                     type="button"
                     className="cinex-route-primary cinex-pack-buy"
                     onClick={() => buy(pack.code)}
-                    disabled={Boolean(busy)}
+                    disabled={Boolean(busy) || !agreed}
                   >
                     {busy === pack.code ? 'Opening checkout...' : `${money(pack.price_cents)} — Buy`}
                   </button>
@@ -153,7 +169,7 @@ export default function CreditStore({ notify, onClose }) {
                       type="button"
                       className="cinex-route-primary cinex-pack-buy"
                       onClick={() => subscribe(plan.code)}
-                      disabled={Boolean(busy)}
+                      disabled={Boolean(busy) || !agreed}
                     >
                       {busy === `plan:${plan.code}` ? 'Opening checkout...' : `${money(plan.monthly_price_cents)}/mo — Subscribe`}
                     </button>

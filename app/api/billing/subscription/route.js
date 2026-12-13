@@ -55,6 +55,9 @@ export async function POST(request) {
 
   try {
     const body = await request.json().catch(() => ({}));
+    if (body?.accept_refund_terms !== true) {
+      return safeError('Please agree to the refund terms before subscribing.', 400);
+    }
     const plan = await selectOne('billing_plans', { code: `eq.${body.plan_code}`, active: 'eq.true' });
     if (!plan || !(plan.monthly_price_cents > 0)) return safeError('That plan is not available.', 404);
 

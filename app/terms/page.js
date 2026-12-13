@@ -47,7 +47,7 @@ export default function TermsPage() {
           <li>Some features, including the AI Director and no-watermark exports, can only be paid with purchased credits. The price window always says which credits are used.</li>
           <li>Monthly plans renew automatically until you cancel in your account. Plan credits roll over while your account is active. Cancelling stops future renewals; it does not refund the current period, except where the law requires.</li>
           <li>Payments are handled by Stripe. Prices are in US dollars and may include taxes where required. We may change prices for the future; credits you already hold keep their value.</li>
-          <li>Purchased credits are not refundable or exchangeable for cash, except as set out in the <Link href="/refunds">Refund and Credit Policy</Link> or required by law (including consumer protection law in your province, state or country). Credits are not money, have no cash value and cannot be transferred.</li>
+          <li>Credits are delivered immediately. An unused purchase can be refunded within 14 days; once you use any credits after a purchase, that purchase is final, as set out in the <Link href="/refunds">Refund and Credit Policy</Link>, except where the law requires otherwise (including consumer protection law in your province, state or country). Credits are not money, have no cash value and cannot be transferred.</li>
           <li>If an account is closed for a serious breach of these terms, unused credits are forfeited where the law allows.</li>
         </ul>
 
