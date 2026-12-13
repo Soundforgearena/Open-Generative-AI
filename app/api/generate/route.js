@@ -27,6 +27,7 @@ import { FaceMismatchError, StillQualityError, LIP_SYNC_MODEL, PERFORM_AUDIO_MIN
 import { PLAN_PRICING_POLICY, planCodeFor, planCredits } from '../../../lib/billing/plan-pricing.js';
 import { runStillJob } from '../../../lib/generation/still-job.js';
 import { retryState } from '../../../lib/generation/busy-retry.js';
+import { submitWithFailover } from '../../../lib/generation/failover.js';
 import { BEAT_DANCE_MODEL, beatAspect, beatDanceFor, beatDancePrompt } from '../../../lib/music/beat-dance.js';
 import { sliceForBeatDance } from '../../../lib/music/beat-slice.js';
 import { danceStyleFor } from '../../../lib/music/dance-style.js';
@@ -673,6 +674,7 @@ export async function POST(request) {
         aspectRatio: input.aspect_ratio,
         spoken,
         episode: episodeShot,
+        safety: SAFETY_RULE,
       }) : lipSync ? {
         video_url: lipSync.source.output_url,
         audio_url: slice.url,
@@ -684,30 +686,18 @@ export async function POST(request) {
         ...(Object.hasOwn(input, 'duration_seconds') ? { duration_seconds: durationSeconds } : {}),
         ...(resolution ? { resolution } : {}),
       };
-      const providerEndpoint = providerEndpointFor(model);
-      const providerResponse = await fetch(`${base}/api/v1/${providerEndpoint}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey },
-        body: JSON.stringify(resolveInputMedia(canonicalInput)),
+      // If the main model refuses the job outright, the next model in its
+      // failover chain takes it at once (same price to the customer).
+      const submitted = await submitWithFailover({
+        base,
+        apiKey,
+        endpoint: providerEndpointFor(model),
+        input: canonicalInput,
+        speaking: Boolean(spoken),
+        audioSeconds: perform ? perform.seconds : lipSync ? lipSync.seconds : null,
       });
-      const providerText = await providerResponse.text();
-      let providerData = null;
-      try {
-        providerData = providerText ? JSON.parse(providerText) : null;
-      } catch {
-        providerData = null;
-      }
-      if (!providerResponse.ok) {
-        console.error('generate provider rejected', {
-          status: providerResponse.status,
-          model: providerEndpoint,
-          response: providerText.slice(0, 300),
-        });
-        throw new Error(`provider rejected the job (${providerResponse.status})`);
-      }
-
-      providerRequestId = providerData?.request_id || providerData?.id;
-      if (!providerRequestId) throw new Error('provider returned no job id');
+      const providerEndpoint = submitted.endpoint;
+      providerRequestId = submitted.requestId;
 
       let persisted = false;
       for (let attempt = 0; attempt < 3 && !persisted; attempt += 1) {
@@ -715,7 +705,7 @@ export async function POST(request) {
           'generation_requests',
           { id: `eq.${jobId}` },
           // The input is kept so a "provider busy" failure can be resubmitted.
-          { provider_request_id: providerRequestId, status: 'running', output: retryState({ endpoint: providerEndpoint, input: canonicalInput, primaryModel: providerEndpoint, audioSeconds: perform ? perform.seconds : lipSync ? lipSync.seconds : null, speaking: Boolean(spoken) }) }
+          { provider_request_id: providerRequestId, status: 'running', output: retryState({ endpoint: providerEndpoint, input: submitted.input, primaryModel: providerEndpointFor(model), audioSeconds: perform ? perform.seconds : lipSync ? lipSync.seconds : null, speaking: Boolean(spoken), failoverIndex: submitted.failoverIndex, originalInput: submitted.failoverIndex ? canonicalInput : null }) }
         );
         persisted = update.ok;
         if (!persisted && attempt < 2) {
