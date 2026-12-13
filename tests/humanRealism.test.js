@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { HUMAN_MOTION_RULE, HUMAN_STILL_RULE, REMAKE_FIX } from '../lib/generation/realism.js';
 import { tierVideoPayload, STANDARD_VIDEO_MODEL, PREMIUM_VIDEO_MODEL, BUDGET_VIDEO_MODEL } from '../lib/generation/video-tiers.js';
@@ -75,4 +76,16 @@ test('the realism check passes when it cannot run, and the take check keys on ea
   const quality = async () => ({ ok: (n += 1) > 1 });
   assert.equal((await checkTakeOnce('job-q', 'https://take1', { frames, check, quality })).quality.ok, false);
   assert.equal((await checkTakeOnce('job-q', 'https://take2', { frames, check, quality })).quality.ok, true);
+});
+
+test('a scene added later in a series still gets the locked character look', async () => {
+  const { withBibleLooks } = await import('../lib/director/series.js');
+  const bible = { characters: [{ name: 'Maya', look: 'late-20s woman, shoulder-length black curls, small scar on left eyebrow', outfit: 'olive field jacket' }] };
+  assert.match(withBibleLooks('Maya waits at the bus stop at dusk.', bible), /scar on left eyebrow/);
+  assert.equal(withBibleLooks('A quiet street.', bible), 'A quiet street.');
+  assert.equal(withBibleLooks('Maya runs.', null), 'Maya runs.');
+  const once = withBibleLooks('Maya waits.', bible);
+  assert.equal(withBibleLooks(once, bible), once, 'applying twice adds nothing');
+  const still = readFileSync(new URL('../lib/generation/still-job.js', import.meta.url), 'utf8');
+  assert.match(still, /scenePrompt = await withSeriesLooks\(scenePrompt, scene\.project_id\);/);
 });
