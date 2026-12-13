@@ -37,7 +37,7 @@ function routeHarness({ credits, used = 0, revenue = 0, paid = 0, chargeback = f
     },
     selectRows: async (table, filters) => {
       if (table === 'revenue_events') return [{ net_cents: revenue }];
-      if (table === 'payment_records') return paid ? [{ provider: 'stripe', status: 'completed', settled_amount_cents: paid, fee_cents: 0, credits: paid }] : [];
+      if (table === 'payment_records') return paid ? [{ provider: 'stripe', status: 'completed', settled_currency: 'usd', settled_amount_cents: paid, fee_cents: 0, credits: paid }] : [];
       if (table === 'refund_records') return chargeback ? [{ kind: 'dispute_created' }] : [];
       if (table === 'credit_reservations') {
         return filters.user_id ? [] : [{ max_reservation_credits: used }];

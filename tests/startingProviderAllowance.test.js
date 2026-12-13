@@ -113,8 +113,8 @@ test('real paid money counts toward the cap before credits are consumed', async 
     selectRowsFn: async (table) => {
       if (table === 'payment_records') {
         return [
-          { provider: 'stripe', status: 'completed', amount_cents: 1000, settled_amount_cents: 1000, fee_cents: 59, credits: 1000 },
-          { provider: 'stripe', status: 'completed', amount_cents: 2500, settled_amount_cents: 2500, fee_cents: 103, credits: 2550, refunded_credits: 2550 },
+          { provider: 'stripe', status: 'completed', settled_currency: 'usd', amount_cents: 1000, settled_amount_cents: 1000, fee_cents: 59, credits: 1000 },
+          { provider: 'stripe', status: 'completed', settled_currency: 'usd', amount_cents: 2500, settled_amount_cents: 2500, fee_cents: 103, credits: 2550, refunded_credits: 2550 },
           { provider: 'stripe_test', status: 'completed', amount_cents: 10000, fee_cents: 10000, credits: 10800 },
         ];
       }

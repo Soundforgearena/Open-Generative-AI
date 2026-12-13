@@ -48,20 +48,28 @@ test('runtime safety computes trailing revenue and reserved exposure in cents', 
 
 test('paid revenue counts only completed live Stripe money, net of fees and reversals', () => {
   assert.equal(trailingPaidRevenueCents([
-    { provider: 'stripe', status: 'completed', settled_amount_cents: 1000, fee_cents: 59, credits: 1000, refunded_credits: 500 },
+    { provider: 'stripe', status: 'completed', settled_currency: 'usd', settled_amount_cents: 1000, fee_cents: 59, credits: 1000, refunded_credits: 500 },
     { provider: 'stripe', status: 'refunded', settled_amount_cents: 1000, fee_cents: 0, credits: 1000 },
     { provider: 'stripe_test', status: 'completed', amount_cents: 1000, fee_cents: 0, credits: 1000 },
-    { provider: 'stripe', status: 'completed', amount_cents: 500, credits: 0 },
+    { provider: 'stripe', status: 'completed', settled_currency: 'usd', amount_cents: 500, credits: 0 },
   ]), 471);
+});
+
+test('paid revenue leaves out money settled in a currency other than USD', () => {
+  assert.equal(trailingPaidRevenueCents([
+    { provider: 'stripe', status: 'completed', settled_currency: 'cad', settled_amount_cents: 10000, fee_cents: 0, credits: 10000 },
+    { provider: 'stripe', status: 'completed', settled_amount_cents: 10000, fee_cents: 0, credits: 10000 },
+    { provider: 'stripe', status: 'completed', currency: 'USD', settled_amount_cents: 1000, fee_cents: 0, credits: 1000 },
+  ]), 1000);
 });
 
 test('paid revenue subtracts refund and dispute targets, not only credits recovered so far', () => {
   // $10 sale, 800 credits already reserved, $5 partial refund: only 200
   // credits could be clawed back yet, but $5 is gone.
   assert.equal(trailingPaidRevenueCents([
-    { provider: 'stripe', status: 'completed', settled_amount_cents: 1000, fee_cents: 0, credits: 1000,
+    { provider: 'stripe', status: 'completed', settled_currency: 'usd', settled_amount_cents: 1000, fee_cents: 0, credits: 1000,
       refunded_credits: 200, refund_target_credits: 500 },
-    { provider: 'stripe', status: 'completed', settled_amount_cents: 1000, fee_cents: 0, credits: 1000,
+    { provider: 'stripe', status: 'completed', settled_currency: 'usd', settled_amount_cents: 1000, fee_cents: 0, credits: 1000,
       disputed_credits: 0, dispute_target_credits: 1000 },
   ]), 500);
 });
