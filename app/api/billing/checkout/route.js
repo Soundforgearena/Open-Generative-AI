@@ -42,6 +42,9 @@ export async function POST(request) {
 
   try {
     const body = await request.json();
+    if (body?.accept_refund_terms !== true) {
+      return safeError('Please agree to the refund terms before buying credits.', 400);
+    }
     // The price is read from the database, never from the request body, so a
     // customer cannot choose what they pay.
     const pack = await selectOne('credit_packs', { code: `eq.${body.pack_code}`, active: 'eq.true' });
