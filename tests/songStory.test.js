@@ -67,3 +67,28 @@ test('the story asks for dance shots in the song world and no signs', async () =
   assert.match(SONG_CONCEPT_BRIEF, /two or three dance shots/);
   assert.match(SONG_CONCEPT_BRIEF, /no signs/);
 });
+
+test('saved runs survive a refresh and keep fixed keys per paid step', async () => {
+  const { newRun, saveRun, loadRun, clearRun, runKey } = await import('../lib/studio/saved-run.js');
+  const mem = new Map();
+  const store = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v), removeItem: (k) => mem.delete(k) };
+  const run = newRun({ projectId: 'p1', step: 'animate', ids: ['a', 'b'], parts: { a: { video: 41, lip: 0 }, b: { video: 41, lip: 9 } } });
+  saveRun(run, store);
+  const back = loadRun('p1', { store });
+  assert.deepEqual(back.ids, ['a', 'b']);
+  assert.equal(runKey(back, 'b', 'video'), runKey(run, 'b', 'video'));
+  assert.notEqual(runKey(run, 'b', 'video'), runKey(run, 'b', 'lip'));
+  back.done = ['a', 'b']; saveRun(back, store);
+  assert.equal(loadRun('p1', { store }), null, 'a finished run is dropped');
+  saveRun(run, store);
+  assert.equal(loadRun('p1', { store, now: Date.now() + 25 * 3600 * 1000 }), null, 'a day-old run is dropped');
+  clearRun('p1', store);
+});
+
+test('scene and run time estimates read naturally', async () => {
+  const { sceneProgress, runEstimate } = await import('../lib/studio/batch-progress.js');
+  const t = 1_000_000;
+  assert.match(sceneProgress({ done: 0, startedAt: t, itemStartedAt: t, estimateMs: 180_000 }, t + 60_000).label, /about 2 minutes left for this scene/);
+  assert.equal(sceneProgress({ done: 0, startedAt: t, itemStartedAt: t, estimateMs: 180_000 }, t + 179_000).label, 'almost done');
+  assert.equal(runEstimate({ step: 'animate', count: 10, lipCount: 0 }), 'about 30 minutes');
+});

@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { createProject, getDirectorPricing, requestDirectorPlan } from '@/lib/cinexvideo-client';
+import { createProject, getDirectorPricing, recoverDirector, requestDirectorPlan } from '@/lib/cinexvideo-client';
 import { createDemoProject, saveDemoProject } from '@/lib/demo-project-store';
 import { demoModeEnabled } from '@/lib/demo-mode';
 import { createStoryboard } from '@/lib/storyboard';
@@ -82,12 +82,8 @@ export default function DemoProjectBuilder({ sourceType = 'idea', template, onCr
     setConfirmPlan(true);
   }
 
-  async function runPlan() {
-    if (planning) return;
-    setPlanning(true);
-    setMessage('');
-    try {
-      const plan = await requestDirectorPlan(directorBrief(), 'episode', { sourceText: values.sourceText, notes: values.notes, title: values.title, video_tier: values.videoTier });
+  // Turns a paid plan into a project (free). Shared with the refresh recovery.
+  async function projectFromPlan(plan, values) {
       if (!plan?.scenes?.length) throw new Error('The Director could not plan this one. You were not charged. Try adding more detail.');
       const result = await createProject({
         lane: 'episode',
@@ -101,6 +97,15 @@ export default function DemoProjectBuilder({ sourceType = 'idea', template, onCr
       });
       setConfirmPlan(false);
       setPlanned({ projectId: result.project_id, scenes: plan.scenes.length, estimate: plan.estimate || null });
+  }
+
+  async function runPlan() {
+    if (planning) return;
+    setPlanning(true);
+    setMessage('');
+    try {
+      const plan = await requestDirectorPlan(directorBrief(), 'episode', { sourceText: values.sourceText, notes: values.notes, title: values.title, video_tier: values.videoTier }, { slot: 'create-plan', context: { values } });
+      await projectFromPlan(plan, values);
     } catch (planError) {
       if (planError.data?.blocked) {
         const block = planError.data.block || {};
@@ -116,6 +121,22 @@ export default function DemoProjectBuilder({ sourceType = 'idea', template, onCr
       setPlanning(false);
     }
   }
+
+  // A plan that finished while the page was closed or refreshed: the paid
+  // answer is fetched again (no new charge) and turned into the project.
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      const saved = await recoverDirector('create-plan').catch(() => null);
+      if (!live || !saved?.data?.plan) return;
+      const kept = saved.context?.values || values;
+      setValues((current) => ({ ...current, ...kept }));
+      setPlanning(true);
+      setMessage('Your Director plan finished while you were away. Setting up your project...');
+      try { await projectFromPlan(saved.data.plan, kept); setMessage(''); } catch (error) { setMessage(error.message || 'Your plan is safe, but the project could not be created. Try again.'); } finally { setPlanning(false); }
+    })();
+    return () => { live = false; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!template) return;
