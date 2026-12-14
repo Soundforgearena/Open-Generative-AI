@@ -23,7 +23,7 @@ import { projectSong, sliceSongForScene } from '../../../lib/music/audio.js';
 import { blockedMessage, moderate } from '../../../lib/moderation/moderate.js';
 import { handleModeration } from '../../../lib/moderation/cases.js';
 import { blockedPayload, suggestSafeAlternative } from '../../../lib/moderation/alternative.js';
-import { FaceMismatchError, StillQualityError, LIP_SYNC_MODEL, PERFORM_AUDIO_MIN_MS, PERFORM_MAX_MS, PERFORM_MIN_MS, PERFORM_MODEL, keyframeCents, likenessMotionPrompt, SAFETY_RULE, makeKeyframe, performPrompt, resolveSceneLikeness } from '../../../lib/music/likeness.js';
+import { FaceMismatchError, StillQualityError, LIP_SYNC_MODEL, LIP_SYNC_RETIRED, PERFORM_AUDIO_MIN_MS, PERFORM_MAX_MS, PERFORM_MIN_MS, PERFORM_MODEL, keyframeCents, likenessMotionPrompt, SAFETY_RULE, makeKeyframe, performPrompt, resolveSceneLikeness } from '../../../lib/music/likeness.js';
 import { PLAN_PRICING_POLICY, planCodeFor, planCredits } from '../../../lib/billing/plan-pricing.js';
 import { runStillJob } from '../../../lib/generation/still-job.js';
 import { retryState } from '../../../lib/generation/busy-retry.js';
@@ -186,6 +186,11 @@ export async function POST(request) {
     // Lip sync: the server picks the take and cuts the exact song slice, so
     // the price always matches the audio length the provider bills for.
     let lipSync = null;
+    // Retired 2026-12-14: repainting the mouth on a finished take left it soft
+    // and hazy. Sung scenes are made in one go by the singing model instead.
+    if (operation === 'lip_sync' && LIP_SYNC_RETIRED) {
+      return Response.json({ error: 'Singing scenes now get their lip sync when the scene is made. Remake this scene to get a fully synced take.', code: 'lip_sync_retired' }, { status: 409 });
+    }
     if (operation === 'lip_sync') {
       if (!sceneId) return safeError('Choose a scene to lip sync.', 400);
       const timed = await selectOne('scenes', { id: `eq.${sceneId}` }, 'id,project_id,start_ms,end_ms,lip_sync');
@@ -254,7 +259,8 @@ export async function POST(request) {
       const windowMs = Number(sc.end_ms) - Number(sc.start_ms);
       // engine 'two_step' = the fallback when the singing model is busy:
       // clip from the still, then a separate lip sync (priced separately).
-      const twoStep = body.engine === 'two_step';
+      // Sung scenes always use the singing model (no separate lip sync).
+      const twoStep = body.engine === 'two_step' && !sc.lip_sync;
       // Dance shot: real moves copied from the scene's dance clip. Takes
       // precedence; a sung dance shot gets a separate lip sync afterwards.
       const clip = await sceneMotion(sc);

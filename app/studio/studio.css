@@ -745,3 +745,5 @@
 @media (max-width: 520px) {
   .sx-top-actions { flex-wrap: wrap; justify-content: flex-end; min-width: 0; max-width: 100%; row-gap: 6px; }
 }
+.sx-asset-person { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
+.sx-asset-text .sx-link-btn { display: block; margin-top: 2px; text-align: left; }
