@@ -139,3 +139,19 @@ test('stored inputs are signed only when sent', async () => {
   assert.equal(out.audio_url, 'https://x.supabase.co/a.mp3');
   assert.match(out.images_list[0], /X-Amz-Expires=3600/);
 });
+
+test('every model image field is signed, including first_frame_url (Standard tier)', async () => {
+  const { resolveInputMedia } = await import('../lib/storage/media.js');
+  const ref = 'media:r2/stills/u/p/s/k.jpg';
+  const out = resolveInputMedia({
+    prompt: 'media:r2/ is just text here? no', first_frame_url: ref, image: ref, last_frame_url: ref,
+    audio_files: [ref, 'https://x/a.mp3'], duration: 5, generate_audio: true,
+  }, { env });
+  for (const v of [out.first_frame_url, out.image, out.last_frame_url, out.audio_files[0]]) {
+    assert.match(v, /^https:\/\/.*X-Amz-Expires=3600/);
+  }
+  assert.equal(out.audio_files[1], 'https://x/a.mp3');
+  assert.equal(out.duration, 5);
+  assert.equal(out.generate_audio, true);
+  assert.equal(out.prompt, 'media:r2/ is just text here? no');
+});
