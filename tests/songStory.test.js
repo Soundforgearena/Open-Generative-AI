@@ -61,3 +61,9 @@ test('batch progress shows percent and time left from the real pace', () => {
 test('writing the story is priced like other Director work', () => {
   assert.ok(typicalDirectorCredits('song_concept', 'gpt-6.2-sol') < maxDirectorCredits('song_concept', 'gpt-6.2-sol'));
 });
+
+test('the story asks for dance shots in the song world and no signs', async () => {
+  const { SONG_CONCEPT_BRIEF } = await import('../lib/music/song-concept.js');
+  assert.match(SONG_CONCEPT_BRIEF, /two or three dance shots/);
+  assert.match(SONG_CONCEPT_BRIEF, /no signs/);
+});
