@@ -28,6 +28,7 @@ import { PLAN_PRICING_POLICY, planCodeFor, planCredits } from '../../../lib/bill
 import { runStillJob } from '../../../lib/generation/still-job.js';
 import { retryState } from '../../../lib/generation/busy-retry.js';
 import { submitWithFailover } from '../../../lib/generation/failover.js';
+import { sceneBusy, sceneBusyResponse } from '../../../lib/generation/scene-busy.js';
 import { BEAT_DANCE_MODEL, beatAspect, beatDanceFor, beatDancePrompt } from '../../../lib/music/beat-dance.js';
 import { sliceForBeatDance } from '../../../lib/music/beat-slice.js';
 import { danceStyleFor } from '../../../lib/music/dance-style.js';
@@ -410,6 +411,11 @@ export async function POST(request) {
       { user_id: `eq.${user.id}`, idempotency_key: `eq.${idempotencyKey}` },
       'id'
     );
+    // A scene already being made (here or on another device) is not started twice.
+    if (!priorReservation && sceneId && (operation === 'video' || operation === 'lip_sync')
+      && await sceneBusy(selectRows, sceneId, operation === 'lip_sync' ? ['lip_sync'] : ['video', 'lip_sync'])) {
+      return sceneBusyResponse();
+    }
     const exposure = evaluateProviderExposure(runtimeSignals.exposure);
     if (!priorReservation && exposure.decision !== 'allowed') {
       return safeError('This creative option is temporarily at capacity.', 503);
