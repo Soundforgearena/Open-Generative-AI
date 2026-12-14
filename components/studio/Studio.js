@@ -12,6 +12,7 @@ import StudioTour, { SHORTCUTS, TOUR_KEY } from './StudioTour';
 import { demoModeEnabled } from '@/lib/demo-mode';
 import {
   createScene,
+  deleteReference,
   deleteScene,
   feelScenes,
   renderFinishedVideoFile,
@@ -247,6 +248,7 @@ function StudioWorkspace() {
   const scenesRef = useRef([]);
   scenesRef.current = scenes;
   const [assets, setAssets] = useState([]);
+  const [removingAsset, setRemovingAsset] = useState(null);
   const [projects, setProjects] = useState([]);
   const [videoOptions, setVideoOptions] = useState([]);
   const [lipSyncOption, setLipSyncOption] = useState(null);
@@ -1630,6 +1632,23 @@ function StudioWorkspace() {
     }
   }
 
+  async function onRemoveAsset(asset) {
+    if (!project || demoModeEnabled) return;
+    if (removingAsset !== asset.id) { setRemovingAsset(asset.id); return; }
+    const isCurrent = guardRef.current.capture();
+    try {
+      await deleteReference(asset.id);
+      const fresh = await getProject(project.id);
+      if (!isCurrent()) return;
+      setAssets(fresh.assets || []);
+      setToast(`${asset.name} removed.`);
+    } catch (error) {
+      if (isCurrent()) setToast(error.message || 'That upload could not be removed.');
+    } finally {
+      if (isCurrent()) setRemovingAsset(null);
+    }
+  }
+
   /* --------------------------------------------------------------- views */
 
   if (loadState !== 'ready') {
@@ -1919,7 +1938,22 @@ function StudioWorkspace() {
                   <button type="button" className="sx-head-icon" aria-label={promptOpen ? 'Collapse prompt' : 'Expand prompt'} onClick={() => setPromptOpen((v) => !v)}>{promptOpen ? <Icon.Close /> : <Icon.ChevronDown />}</button>
                 </div>
               </div>
-              {promptOpen && (
+              {promptOpen && !scene && (
+                <div className="sx-prompt-empty">
+                  {project?.lane === 'music_video' && audioAsset ? (
+                    <>
+                      <p>Your song is in. Next, add your lyrics so the scenes can be timed to it.</p>
+                      <button type="button" className="sx-btn sx-btn-gold sx-btn-sm" onClick={() => { setTab('inspector'); setOpen((o) => ({ ...o, sync: true })); }}>Open Song Sync</button>
+                    </>
+                  ) : (
+                    <>
+                      <p>{project?.lane === 'music_video' ? 'Upload your song first, or add a scene to describe one by hand.' : 'Add a scene, then describe what happens in it here.'}</p>
+                      <button type="button" className="sx-btn sx-btn-gold sx-btn-sm" onClick={() => addScene({})}>Add a scene</button>
+                    </>
+                  )}
+                </div>
+              )}
+              {promptOpen && scene && (
                 <>
                   <textarea id="sx-prompt-input" className="sx-prompt-input" value={scene?.prompt || ''} placeholder={advanced ? 'Describe the shot: subject, action, setting, lighting and mood.' : 'Example: A young woman runs through a rainy street at night, looking back in fear.'} maxLength={5000} aria-label={advanced ? 'AI prompt' : 'What happens in this scene'}
                     onChange={(e) => scene && patchScene(scene.id, { prompt: e.target.value })} />
@@ -2212,6 +2246,11 @@ function StudioWorkspace() {
                   <li key={a.id} className="sx-asset">
                     {a.kind === 'audio' ? <span className="sx-asset-icon"><Icon.Wave /></span> : a.kind === 'motion' ? <span className="sx-asset-icon"><Icon.Camera /></span> : a.preview_url ? <img src={a.preview_url} alt="" referrerPolicy="no-referrer" /> : <span className="sx-asset-icon"><Icon.Folder /></span>}
                     <span className="sx-asset-text"><strong>{a.name}</strong><small>{a.kind === 'motion' ? 'dance clip' : a.kind}{a.locked ? ' · locked' : ''}</small></span>
+                    {!a.locked && !demoModeEnabled && (
+                      <button type="button" className={`sx-asset-remove ${removingAsset === a.id ? 'is-confirm' : ''}`} onClick={() => onRemoveAsset(a)} onBlur={() => setRemovingAsset((id) => (id === a.id ? null : id))} aria-label={`Remove ${a.name}`}>
+                        {removingAsset === a.id ? 'Remove?' : <Icon.Close />}
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>

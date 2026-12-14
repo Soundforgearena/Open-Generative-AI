@@ -266,7 +266,7 @@
 .sx-upload svg { color: var(--sx-gold); width: 20px; height: 20px; }
 .sx-upload.is-busy { opacity: .6; pointer-events: none; }
 .sx-asset-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.sx-asset { display: grid; grid-template-columns: 52px 1fr; gap: 10px; align-items: center; padding: 6px; border-radius: 8px; background: var(--sx-panel-2); }
+.sx-asset { display: grid; grid-template-columns: 52px 1fr auto; gap: 10px; align-items: center; padding: 6px; border-radius: 8px; background: var(--sx-panel-2); }
 .sx-asset img, .sx-asset-icon { width: 52px; height: 36px; border-radius: 5px; object-fit: cover; display: grid; place-items: center; background: #0b0c0f; color: var(--sx-gold); }
 .sx-asset-text { display: grid; min-width: 0; }
 .sx-asset-text strong { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -724,3 +724,9 @@
 }
 .sx-still-badge { position: absolute; left: 12px; bottom: 14px; z-index: 3; padding: 6px 10px; border-radius: 999px; background: rgba(8, 9, 11, .82); border: 1px solid #5a4724; color: var(--sx-gold); font-size: 12px; font-weight: 600; }
 .sx-match-toggle { margin: 4px 0 2px; }
+
+.sx-asset-remove { border: 0; background: transparent; color: var(--sx-muted); cursor: pointer; padding: 4px 6px; border-radius: 6px; font-size: 11px; }
+.sx-asset-remove:hover, .sx-asset-remove:focus-visible { color: var(--sx-text, #fff); background: var(--sx-panel); }
+.sx-asset-remove.is-confirm { color: #ff8a80; font-weight: 600; }
+.sx-prompt-empty { display: grid; gap: 10px; justify-items: start; padding: 12px 4px; }
+.sx-prompt-empty p { margin: 0; font-size: 13px; color: var(--sx-muted); }
