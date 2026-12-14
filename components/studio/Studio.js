@@ -916,6 +916,38 @@ function StudioWorkspace() {
     setPlaying((p) => !p);
   }
 
+  // Watch: the whole video as one edited film (the same editor pass as the
+  // download: dissolves at the cuts and colour matching, on the song).
+  // Rendering it is free (no video is generated); the result is kept as
+  // the project's Final cut, so it opens at once next time.
+  const [watch, setWatch] = useState(null); // { phase, url, progress, error }
+  const watchUrl = useRef('');
+  async function watchFull() {
+    const anyTake = scenes.some((s) => s.output_url && !s.output_is_image);
+    if (demoModeEnabled || !project || !anyTake) { playSequence(); return; }
+    const fc = project.final_cut;
+    if (fc?.play_url && !finalCutStale) { setWatch({ phase: 'ready', url: fc.play_url }); return; }
+    const isCurrent = guardRef.current.capture();
+    setWatch({ phase: 'rendering', progress: 0 });
+    try {
+      const file = await renderFinishedVideoFile(project.id, {
+        clean: false,
+        onProgress: (progress) => { if (isCurrent()) setWatch((w) => (w ? { ...w, progress } : w)); },
+      });
+      if (!isCurrent()) return;
+      if (watchUrl.current) URL.revokeObjectURL(watchUrl.current);
+      watchUrl.current = URL.createObjectURL(file.blob);
+      setWatch({ phase: 'ready', url: watchUrl.current });
+      refreshFinalCut().catch(() => {});
+    } catch (error) {
+      if (isCurrent()) setWatch({ phase: 'error', error: error.message || 'Your video could not be put together. Nothing was charged.' });
+    }
+  }
+  function closeWatch() {
+    if (watchUrl.current) { URL.revokeObjectURL(watchUrl.current); watchUrl.current = ''; }
+    setWatch(null);
+  }
+
   function playSequence() {
     if (!scenes.length) return;
     selectScene(scenes[0].id, { keepPlaying: true });
@@ -1944,7 +1976,7 @@ function StudioWorkspace() {
     move: { title: 'Step 3 · Make it move', body: `Your picture becomes a ${formatClock(scene?.duration_seconds || 5)} video${controls.dialogue?.trim() ? ', with the line spoken out loud' : ''}. You see the price before anything is charged.`, primary: ['Make it move', openGenerate], secondary: ['Change the picture', () => approveStill(scene.id, false)] },
     working: { title: `Making scene ${index + 1}...`, body: 'This usually takes a minute or two. You can work on other scenes while you wait.' },
     done: scenesDone === scenes.length
-      ? { title: 'Your video is ready', body: finalCutStale ? 'Some scenes changed since your last download. Watch it from start to finish, then download it again to get the new version.' : 'Every scene is made. Watch it from start to finish, then download it.', primary: ['Watch my video', playSequence], secondary: [finalCutStale ? 'Download the new version' : 'Download', openExport], extra: ['Remake this scene', () => remakePicture(scene.id)] }
+      ? { title: 'Your video is ready', body: finalCutStale ? 'Some scenes changed since your last download. Watch it from start to finish, then download it again to get the new version.' : 'Every scene is made. Watch it from start to finish, then download it.', primary: ['Watch my video', watchFull], secondary: [finalCutStale ? 'Download the new version' : 'Download', openExport], extra: ['Remake this scene', () => remakePicture(scene.id)] }
       : { title: `Scene ${index + 1} is done`, body: `${scenesDone} of ${scenes.length} scenes are made. Keep going with the next one.`, primary: nextUnmade ? ['Go to the next scene', () => selectScene(nextUnmade.id)] : null, secondary: ['Watch this scene', togglePlay], extra: ['Remake this scene', () => remakePicture(scene.id)] },
     none: { title: 'Add a scene to begin', body: 'Your video is made of short scenes.', primary: ['Add a scene', () => addScene({})] },
   }[nextStep];
@@ -2012,7 +2044,7 @@ function StudioWorkspace() {
             <Icon.ChevronDown />
           </Link>
           <button type="button" className="sx-btn sx-btn-ghost" onClick={openExport} disabled={(!hasAnyTake && !demoModeEnabled) || exportBusy} title={(!hasAnyTake && !demoModeEnabled) ? 'Make at least one scene move first, then download your video' : 'Download your finished video to this device'}><Icon.Download /> <span className="sx-hide-xs">{exportBusy ? 'Rendering...' : 'Download'}</span></button>
-          <button type="button" className="sx-btn sx-btn-ghost" onClick={playSequence} disabled={!scenes.length}><Icon.Play /> <span className="sx-hide-xs">Watch</span></button>
+          <button type="button" className="sx-btn sx-btn-ghost" onClick={watchFull} disabled={!scenes.length || watch?.phase === 'rendering'}><Icon.Play /> <span className="sx-hide-xs">Watch</span></button>
           {advanced ? (
             <button type="button" className="sx-btn sx-btn-gold" data-tour="generate" onClick={openGenerate} disabled={!scene || generating || genState === 'quoting'}>
               <Icon.Spark /> {generating ? 'Generating...' : genState === 'quoting' ? 'Pricing...' : 'Generate'}
@@ -2744,6 +2776,28 @@ function StudioWorkspace() {
             <div className="sx-dialog-actions">
               <button type="button" className="sx-btn" onClick={() => { setHelpOpen(false); setTourOpen(true); }}>Replay the tour</button>
               <button type="button" className="sx-btn sx-btn-gold" autoFocus onClick={() => setHelpOpen(false)}>Got it</button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {watch && (
+        <div className="sx-backdrop" role="presentation" onClick={() => { if (watch.phase !== 'rendering') closeWatch(); }}>
+          <section className="sx-dialog sx-watch" role="dialog" aria-modal="true" aria-labelledby="sx-watch-title" onClick={(e) => e.stopPropagation()}>
+            <p className="sx-kicker">Your video</p>
+            <h2 id="sx-watch-title">{watch.phase === 'ready' ? 'Watch it from start to finish' : watch.phase === 'error' ? 'Something went wrong' : 'Editing your scenes together...'}</h2>
+            {watch.phase === 'rendering' && (
+              <>
+                <p className="sx-hint">Joining every scene on your song, smoothing each cut and matching the colour so it plays as one film. This is free and takes about a minute.</p>
+                <div className="sx-export-bar" aria-hidden="true"><span className={watch.progress ? '' : 'is-indeterminate'} style={watch.progress ? { width: `${Math.round(watch.progress * 100)}%` } : undefined} /></div>
+              </>
+            )}
+            {watch.phase === 'ready' && <video className="sx-watch-video" src={watch.url} controls autoPlay playsInline />}
+            {watch.phase === 'error' && <p className="sx-hint">{watch.error}</p>}
+            <div className="sx-dialog-actions">
+              {watch.phase !== 'rendering' && <button type="button" className="sx-btn" onClick={closeWatch}>Close</button>}
+              {watch.phase === 'ready' && <button type="button" className="sx-btn sx-btn-gold" onClick={() => { closeWatch(); openExport(); }}>Download</button>}
+              {watch.phase === 'error' && <button type="button" className="sx-btn sx-btn-ghost" onClick={() => { closeWatch(); playSequence(); }}>Play scene by scene</button>}
             </div>
           </section>
         </div>

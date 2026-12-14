@@ -27,3 +27,9 @@ test('a sung scene always goes to the singing model once its picture is approved
   const gen = readFileSync(new URL('../app/api/generate/route.js', import.meta.url), 'utf8');
   assert.match(gen, /useKeyframe = Boolean\(peek\?\.lip_sync && peek\.start_ms !== null && peek\.keyframe_url && peek\.keyframe_approved === true\)/);
 });
+
+test('Watch plays the whole edited film, made free from the existing takes', () => {
+  const studio = readFileSync(new URL('../components/studio/Studio.js', import.meta.url), 'utf8');
+  assert.match(studio, /onClick=\{watchFull\}/);
+  assert.match(studio, /renderFinishedVideoFile\(project\.id, \{\s*clean: false,/);
+});
