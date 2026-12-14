@@ -98,7 +98,7 @@ export default function CreditStore({ notify, onClose }) {
           </p>
         )}
         {enabled && (packs?.length > 0 || plans.length > 0) && (
-          <label className="cinex-refund-consent">
+          <label className={agreed ? 'cinex-refund-consent' : 'cinex-refund-consent needs-tick'}>
             <input
               type="checkbox"
               checked={agreed}
@@ -110,6 +110,9 @@ export default function CreditStore({ notify, onClose }) {
               <Link href="/refunds" target="_blank">Refund and Credit Policy</Link>.
             </span>
           </label>
+        )}
+        {enabled && !agreed && (packs?.length > 0 || plans.length > 0) && (
+          <p className="cinex-credit-store-note" role="note">Tick the box above to choose a pack or plan.</p>
         )}
         {!packs ? (
           <p className="cinex-credit-store-note" role="status">Loading credit packs...</p>

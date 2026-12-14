@@ -3009,6 +3009,11 @@ button {
   width: 100%;
 }
 
+.cinex-pack-buy:disabled {
+  cursor: not-allowed;
+  opacity: 0.42;
+}
+
 .cinex-refund-consent {
   display: flex;
   gap: 10px;
@@ -3016,7 +3021,13 @@ button {
   margin: 4px 0 14px;
   font-size: 0.9rem;
   line-height: 1.45;
+  text-align: left;
   cursor: pointer;
+}
+.cinex-refund-consent.needs-tick {
+  outline: 1px dashed rgba(240, 190, 90, 0.55);
+  outline-offset: 6px;
+  border-radius: 6px;
 }
 .cinex-refund-consent input {
   margin-top: 3px;
@@ -3025,6 +3036,7 @@ button {
   flex: none;
 }
 .cinex-refund-consent a {
+  color: inherit;
   text-decoration: underline;
 }
 
