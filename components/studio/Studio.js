@@ -105,6 +105,11 @@ function safeUrl(value) {
   }
 }
 
+// The creator's choice: check each picture before it moves (off by default).
+const REVIEW_EACH_KEY = 'cinex-review-each-picture';
+function readReviewEach() { try { return window.localStorage.getItem(REVIEW_EACH_KEY) === '1'; } catch { return false; } }
+function writeReviewEach(on) { try { window.localStorage.setItem(REVIEW_EACH_KEY, on ? '1' : '0'); } catch { /* ignore */ } }
+
 function timedWindow(scene) {
   return scene.start_ms !== null && scene.start_ms !== undefined && Number(scene.end_ms) > Number(scene.start_ms);
 }
@@ -1106,7 +1111,16 @@ function StudioWorkspace() {
       // is only charged when it is needed.
       const fix = Number(q.lettering_fix_credits) || 0;
       const most = Number(q.credits_required) + fix;
-      return { step: 'still', still: most, fix, video: 0, lip: 0, total: most, list: Number(q.list_credits || q.credits_required) + fix, plan: q.plan_code || null, match: Boolean(q.matches_characters) };
+      // What making it move right after will cost, for "make everything".
+      let then = null;
+      try {
+        const v = await quoteGeneration(payloadFor(s));
+        const perform = v.engine === 'perform';
+        let lip = 0;
+        if (!perform && needsLipSync(s)) lip = Number((await quoteGeneration(lipSyncPayload(s))).credits_required) || 0;
+        then = { video: Number(v.credits_required), lip, total: Number(v.credits_required) + lip };
+      } catch { then = null; }
+      return { step: 'still', still: most, fix, video: 0, lip: 0, total: most, then, list: Number(q.list_credits || q.credits_required) + fix, plan: q.plan_code || null, match: Boolean(q.matches_characters) };
     }
     const q = await quoteGeneration(payloadFor(s));
     const video = Number(q.credits_required);
@@ -1118,6 +1132,22 @@ function StudioWorkspace() {
       lip = Number(l.credits_required); lipList = Number(l.list_credits || l.credits_required);
     }
     return { step: 'animate', still: 0, video, lip, perform, dance, total: video + lip, list: Number(q.list_credits || video) + lipList, plan: q.plan_code || null };
+  }
+
+  function fullPlan(quotes) {
+    const made = (id) => { const x = scenesRef.current.find((y) => y.id === id); return Boolean(x?.output_url && !x.output_is_image && !x.still_pending); };
+    const list = quotes.filter(([id, q]) => !made(id) && (q.step === 'animate' || q.then));
+    if (!list.length) return null;
+    const parts = Object.fromEntries(list.map(([id, q]) => [id, q.step === 'still'
+      ? { still: q.still, video: q.then.video, lip: q.then.lip }
+      : { video: q.video, lip: q.lip }]));
+    return {
+      ids: list.map(([id]) => id),
+      parts,
+      total: Object.values(parts).reduce((t, p) => t + (p.still || 0) + (p.video || 0) + (p.lip || 0), 0),
+      pictures: list.filter(([, q]) => q.step === 'still').length,
+      lipCount: Object.values(parts).filter((p) => p.lip > 0).length,
+    };
   }
 
   /** Queue a blocked scene so the user sees why and can accept a safe alternative. */
@@ -1292,6 +1322,12 @@ function StudioWorkspace() {
           danced: same.filter(([, q]) => q.dance).length,
         },
         waiting: step === 'animate' ? quotes.filter(([, q]) => q.step === 'still').length : 0,
+        // Pictures then video in one go, unless the creator wants to check
+        // each picture first (their saved choice).
+        autoMove: !readReviewEach(),
+        // "Make everything": every scene without a finished video, picture
+        // and video in one go. Scenes already made are never remade here.
+        full: fullPlan(quotes),
       });
     } catch (error) {
       if (isCurrent()) setToast(error.message || 'The generation price could not be calculated.');
@@ -1346,8 +1382,14 @@ function StudioWorkspace() {
 
   async function confirmGenerate() {
     if (genLock.current || !genDialog) return;
-    const targets = genDialog.scope === 'all' ? scenes.filter((x) => genDialog.all.ids.includes(x.id)) : [scene];
-    const needed = genDialog.scope === 'all' ? genDialog.all.total : genDialog.total;
+    // Automatic (default): pictures are approved and moved without more clicks.
+    const fullAll = genDialog.autoMove && genDialog.scope === 'all' && genDialog.full && genDialog.step !== 'fallback';
+    const fullOne = genDialog.autoMove && genDialog.scope === 'scene' && genDialog.step === 'still' && genDialog.parts?.[scene?.id]?.then;
+    const full = Boolean(fullAll || fullOne);
+    const targets = fullAll ? scenes.filter((x) => genDialog.full.ids.includes(x.id)) : genDialog.scope === 'all' ? scenes.filter((x) => genDialog.all.ids.includes(x.id)) : [scene];
+    const needed = fullAll ? genDialog.full.total
+      : fullOne ? genDialog.total + genDialog.parts[scene.id].then.total
+      : genDialog.scope === 'all' ? genDialog.all.total : genDialog.total;
     if (credits !== null && needed > credits) { setToast(`You need ${needed} credits and have ${credits}. Add credits from Account and billing.`); return; }
     if (demoModeEnabled) {
       const ids = targets.map((t) => t.id);
@@ -1368,10 +1410,10 @@ function StudioWorkspace() {
     // or a closed tab picks it up where it stopped (see resumeRun).
     const run = newRun({
       projectId: project.id,
-      step: dialog.step,
+      step: full ? 'full' : dialog.step,
       ids: targets.map((t) => t.id),
-      parts: Object.fromEntries(targets.map((t) => [t.id, dialog.step === 'still'
-        ? { still: dialog.parts?.[t.id]?.still ?? dialog.byScene[t.id] }
+      parts: fullAll ? dialog.full.parts : Object.fromEntries(targets.map((t) => [t.id, dialog.step === 'still'
+        ? { still: dialog.parts?.[t.id]?.still ?? dialog.byScene[t.id], ...(full ? { video: dialog.parts?.[t.id]?.then?.video || 0, lip: dialog.parts?.[t.id]?.then?.lip || 0 } : {}) }
         : dialog.parts?.[t.id] || { video: dialog.byScene[t.id], lip: 0 }])),
     });
     saveRun(run);
@@ -1396,8 +1438,9 @@ function StudioWorkspace() {
     const doneIds = [];
     const busy = [];
     const still = run.step === 'still';
+    const full = run.step === 'full';
     const list = () => run.ids.filter((id) => !run.done.includes(id));
-    const track = (s, estimateMs) => setRunProgress({ kind: still ? 'still' : 'video', total: run.ids.length, done: run.done.length, startedAt: run.progressStartedAt || Date.parse(run.startedAt), itemStartedAt: Date.now(), estimateMs, title: s?.title || '', resumed });
+    const track = (s, estimateMs) => setRunProgress({ kind: still ? 'still' : full ? 'full' : 'video', total: run.ids.length, done: run.done.length, startedAt: run.progressStartedAt || Date.parse(run.startedAt), itemStartedAt: Date.now(), estimateMs, title: s?.title || '', resumed });
     const finishItem = (id) => { run.done = [...run.done, id]; run.current = null; saveRun(run); };
     if (!run.progressStartedAt) run.progressStartedAt = Date.now();
     if (resumed) setToast(`Picking up where you left off: ${run.done.length} of ${run.ids.length} done.`);
@@ -1451,9 +1494,35 @@ function StudioWorkspace() {
         const s = scenesRef.current.find((x) => x.id === id);
         if (!s) { finishItem(id); continue; }
         const part = run.parts[id] || { video: 0, lip: 0 };
-        track(s, VIDEO_ESTIMATE_MS + (part.lip > 0 ? LIP_SYNC_ESTIMATE_MS : 0));
-        const phase = run.current?.id === id ? run.current.phase : 'video';
-        run.current = { id, phase, at: run.current?.id === id ? run.current.at : new Date().toISOString(), scene_version: run.current?.id === id ? run.current.scene_version : null };
+        const needsPicture = run.step === 'full' && !s.keyframe_approved;
+        track(s, VIDEO_ESTIMATE_MS + (part.lip > 0 ? LIP_SYNC_ESTIMATE_MS : 0) + (needsPicture ? STILL_ESTIMATE_MS : 0));
+        let phase = run.current?.id === id ? run.current.phase : needsPicture ? 'still' : 'video';
+        if (phase === 'still') {
+          // "Make everything": the picture first, approved automatically,
+          // then straight on to the video.
+          run.current = { id, phase: 'still', at: run.current?.id === id ? run.current.at : new Date().toISOString() };
+          saveRun(run);
+          setScenes((cur) => cur.map((x) => (x.id === s.id ? { ...x, status: 'generating' } : x)));
+          setToast(`Making the picture for ${s.title}...`);
+          let pictured = false;
+          try {
+            await runStill(s, part.still, { idempotencyKey: runKey(run, id, 'still') });
+            pictured = true;
+          } catch (error) {
+            if (error.status === 409 && /already made/i.test(error.message || '')) pictured = true;
+            else if (error.data?.blocked) { blocked += 1; addBlock(s, error.data); }
+            else if (error.status === 402) throw error;
+            else failed += 1;
+          }
+          if (!isCurrent()) return;
+          if (!pictured) { setScenes((cur) => cur.map((x) => (x.id === s.id ? { ...x, status: 'draft' } : x))); finishItem(id); continue; }
+          await updateScene(id, { keyframe_approved: true });
+          setScenes((cur) => cur.map((x) => (x.id === id ? { ...x, keyframe_approved: true } : x)));
+          phase = 'video';
+          run.current = { ...run.current, phase };
+          saveRun(run);
+        }
+        run.current = { ...(run.current?.id === id ? run.current : {}), id, phase, at: run.current?.id === id ? run.current.at : new Date().toISOString(), scene_version: run.current?.id === id ? run.current.scene_version : null };
         saveRun(run);
         setScenes((cur) => cur.map((x) => (x.id === s.id ? { ...x, status: 'generating' } : x)));
         let result = { status: 'completed' };
@@ -1810,7 +1879,7 @@ function StudioWorkspace() {
         return (
           <div className="sx-batch" role="status" aria-live="polite">
             <div className="sx-batch-text">
-              <strong>{runProgress.kind === 'still' ? 'Making pictures' : 'Making it move'} · {Math.min(runProgress.done + 1, runProgress.total)} of {runProgress.total} · {bp.percent}%</strong>
+              <strong>{runProgress.kind === 'still' ? 'Making pictures' : runProgress.kind === 'full' ? 'Making your video' : 'Making it move'} · {Math.min(runProgress.done + 1, runProgress.total)} of {runProgress.total} · {bp.percent}%</strong>
               <span>{runProgress.title} · {bp.label} left for everything{runProgress.resumed ? ' · picked up after a refresh' : ''} · closing the page pauses it until you come back</span>
             </div>
             <div className="sx-batch-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={bp.percent}><i style={{ width: `${bp.percent}%` }} /></div>
@@ -2473,18 +2542,32 @@ function StudioWorkspace() {
             <div className="sx-scope" role="radiogroup" aria-label="What to generate">
               {genDialog.step !== 'fallback' && (
               <button type="button" role="radio" aria-checked={genDialog.scope === 'scene'} className={genDialog.scope === 'scene' ? 'is-active' : ''} onClick={() => setGenDialog((d) => ({ ...d, scope: 'scene' }))}>
-                <strong>This scene</strong><span>{scene?.title} · {genDialog.total} credits</span>
+                <strong>This scene</strong><span>{scene?.title} · {genDialog.total + (genDialog.autoMove && genDialog.step === 'still' ? genDialog.parts?.[scene?.id]?.then?.total || 0 : 0)} credits{genDialog.autoMove && genDialog.step === 'still' && genDialog.parts?.[scene?.id]?.then ? ' · picture and video' : ''}</span>
               </button>
               )}
+              {genDialog.autoMove && genDialog.full && genDialog.step !== 'fallback' ? (
+              <button type="button" role="radio" aria-checked={genDialog.scope === 'all'} className={genDialog.scope === 'all' ? 'is-active' : ''} onClick={() => setGenDialog((d) => ({ ...d, scope: 'all' }))}>
+                <strong>Everything not made yet · {genDialog.full.ids.length} scene{genDialog.full.ids.length === 1 ? '' : 's'}</strong><span>{genDialog.full.total} credits · {genDialog.full.pictures ? `${genDialog.full.pictures} pictures, then ` : ''}every video, one after another</span>
+              </button>
+              ) : (
               <button type="button" role="radio" aria-checked={genDialog.scope === 'all'} className={genDialog.scope === 'all' ? 'is-active' : ''} onClick={() => setGenDialog((d) => ({ ...d, scope: 'all' }))}>
                 <strong>{genDialog.step === 'still' ? `All ${genDialog.all.ids.length} scenes without an approved picture` : genDialog.step === 'fallback' ? `${genDialog.all.ids.length} busy scene${genDialog.all.ids.length === 1 ? '' : 's'}` : `All ${genDialog.all.ids.length} approved scenes`}</strong><span>{genDialog.all.total} credits</span>
               </button>
+              )}
             </div>
+            {genDialog.step !== 'fallback' && (
+              <label className="sx-toggle sx-match-toggle">
+                <input type="checkbox" checked={!genDialog.autoMove} onChange={(e) => { writeReviewEach(e.target.checked); setGenDialog((d) => ({ ...d, autoMove: !e.target.checked })); }} />
+                <span>Ask me to approve each picture before it moves{genDialog.autoMove ? ' (off: it all runs by itself)' : ''}</span>
+              </label>
+            )}
             <dl className="sx-dl">
-              <div><dt>Time to make</dt><dd>{genDialog.scope === 'all'
+              <div><dt>Time to make</dt><dd>{genDialog.autoMove && genDialog.scope === 'all' && genDialog.full && genDialog.step !== 'fallback'
+                ? `${runEstimate({ step: 'full', count: genDialog.full.ids.length, pictures: genDialog.full.pictures, lipCount: genDialog.full.lipCount })} for all ${genDialog.full.ids.length}`
+                : genDialog.scope === 'all'
                 ? `${runEstimate({ step: genDialog.step, count: genDialog.all.ids.length, lipCount: genDialog.all.ids.filter((id) => genDialog.parts?.[id]?.lip > 0).length })} for all ${genDialog.all.ids.length}`
                 : runEstimate({ step: genDialog.step, count: 1, lipCount: genDialog.parts?.[scene?.id]?.lip > 0 ? 1 : 0 })} · you can leave the page; it picks up when you return</dd></div>
-              <div><dt>{advanced ? 'Maximum debit' : 'Most this can cost'}</dt><dd>{genDialog.scope === 'all' ? genDialog.all.total : genDialog.total} credits{atCost ? ' (at cost)' : ''}</dd></div>
+              <div><dt>{advanced ? 'Maximum debit' : 'Most this can cost'}</dt><dd>{genDialog.autoMove && genDialog.scope === 'all' && genDialog.full && genDialog.step !== 'fallback' ? genDialog.full.total : genDialog.scope === 'all' ? genDialog.all.total : genDialog.total + (genDialog.autoMove && genDialog.step === 'still' ? genDialog.parts?.[scene?.id]?.then?.total || 0 : 0)} credits{atCost ? ' (at cost)' : ''}</dd></div>
               <div><dt>Your balance</dt><dd>{credits ?? '—'} credits</dd></div>
               {genDialog.step !== 'still' && <div><dt>Video quality</dt><dd>{TIER_LABEL[vi.video_tier] || 'Standard'}{advanced && videoOption?.label ? ` · ${videoOption.label}` : ''}</dd></div>}
               {genDialog.step === 'still' && (genDialog.parts?.[scene?.id]?.fix > 0) && (

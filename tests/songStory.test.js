@@ -126,3 +126,14 @@ test('Director takeover directs each slot: close-ups, epic wides without lip syn
   assert.equal(other[1].lip_sync, true);
   assert.match(TAKEOVER_BRIEF, /at least half of the sung slots close or medium/);
 });
+
+test('make everything: video can be priced before the picture exists, but never started', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../app/api/generate/route.js', import.meta.url), 'utf8');
+  assert.match(src, /if \(!quoteOnly && \(!sc\.keyframe_url \|\| sc\.keyframe_approved !== true\)\)/);
+  const studio = readFileSync(new URL('../components/studio/Studio.js', import.meta.url), 'utf8');
+  assert.match(studio, /Ask me to approve each picture before it moves/);
+  assert.match(studio, /await updateScene\(id, \{ keyframe_approved: true \}\)/);
+  const { runEstimate } = await import('../lib/studio/batch-progress.js');
+  assert.equal(runEstimate({ step: 'full', count: 10, pictures: 10 }), 'about 37 minutes');
+});

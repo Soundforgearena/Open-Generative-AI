@@ -239,7 +239,10 @@ export async function POST(request) {
     let beat = null;
     if (operation === 'video' && sceneId && body.use_keyframe === true) {
       const sc = await selectOne('scenes', { id: `eq.${sceneId}` }, 'id,project_id,title,purpose,prompt,shot_direction,start_ms,end_ms,duration_seconds,lip_sync,lyric_text,keyframe_url,keyframe_approved,motion_asset_id,motion_start_ms');
-      if (!sc?.keyframe_url || sc.keyframe_approved !== true) {
+      if (!sc) return safeError('Scene not found.', 404);
+      // A price check may run before the picture exists, so "make everything"
+      // can show the full total up front; starting still needs the approval.
+      if (!quoteOnly && (!sc.keyframe_url || sc.keyframe_approved !== true)) {
         return safeError("Approve this scene's still first, then animate it.", 409);
       }
       fromStill = sc;
