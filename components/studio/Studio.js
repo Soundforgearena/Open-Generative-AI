@@ -1012,7 +1012,7 @@ function StudioWorkspace() {
 
   /* ---------------------------------------------------------- generation */
 
-  const scenePrompt = (s, c) => buildProviderPrompt({ prompt: s.prompt || s.purpose || s.title, controls: c, style: [styleName, vi.style_notes].filter(Boolean).join(', '), sung: Boolean(s.lip_sync), signText: vi.sign_text || '' });
+  const scenePrompt = (s, c) => buildProviderPrompt({ prompt: s.prompt || s.purpose || s.title, controls: c, style: [styleName, vi.style_notes].filter(Boolean).join(', '), sung: Boolean(s.lip_sync), signText: vi.sign_text || '', episode: project?.lane !== 'music_video' });
 
   /** Step 1: the scene's still (first frame), approved before any video is paid for. */
   function stillPayload(s) {
