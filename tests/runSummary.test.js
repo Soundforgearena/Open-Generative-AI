@@ -20,7 +20,7 @@ test('mixed runs read naturally', () => {
 
 test('the Studio uses the summary for stills and takes', () => {
   const s = readFileSync(new URL('../components/studio/Studio.js', import.meta.url), 'utf8');
-  assert.match(s, /setToast\(runSummary\(\{ kind: 'still', made, blocked, failed \}\)\)/);
-  assert.match(s, /setToast\(runSummary\(\{ kind: 'take', made, blocked, failed \}\)\)/);
+  assert.match(s, /setToast\(runSummary\(\{ kind: 'still', made, blocked, failed, elsewhere \}\)\)/);
+  assert.match(s, /setToast\(runSummary\(\{ kind: 'take', made, blocked, failed, elsewhere \}\)\)/);
   assert.ok(!/not made\. Nothing was charged for those/.test(s));
 });

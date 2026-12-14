@@ -235,6 +235,14 @@ function Waveform({ peaks, progress = -1, className = '' }) {
 
 /* --------------------------------------------------------------- studio */
 
+/** What another device can change: scenes, takes, uploads, song and story. */
+export function liveMark(result) {
+  const scenes = (result?.scenes || []).map((x) => [x.id, x.updated_at, x.status, x.keyframe_url ? 1 : 0, (x.versions || []).map((v) => `${v.id}:${v.status}`).join(',')]);
+  const assets = (result?.assets || []).map((a) => a.id).sort();
+  const m = result?.project?.music || {};
+  return JSON.stringify([result?.project?.title, scenes, assets, m.timed_at, m.built_at, m.concept?.slot_sig, m.concept?.story, (result?.active_jobs || []).map((j) => j.provider_request_id || j.request_id)]);
+}
+
 export default function Studio() {
   const search = useSearchParams();
   // A project owns its drafts, dialogs, locks and async work. Remount that
@@ -340,6 +348,7 @@ function StudioWorkspace() {
   const genLock = useRef(false);
   const projectIdRef = useRef('');
   const guardRef = useRef(null);
+  const liveRef = useRef({}); // last server state applied, for cross-device sync
   if (!guardRef.current) guardRef.current = createStaleGuard(() => projectIdRef.current);
   const projectParamRef = useRef(projectParam);
   if (projectParamRef.current !== projectParam) {
@@ -366,6 +375,7 @@ function StudioWorkspace() {
   /* ------------------------------------------------------------- loading */
 
   const applyProject = useCallback((result) => {
+    liveRef.current.mark = liveMark(result);
     const mapped = (result.scenes || []).map(mapScene).sort((a, b) => a.position - b.position);
     stamps.current = new Map(mapped.map((x) => [x.id, x.updated_at]));
     setReadOnly(result.read_only === true);
@@ -734,6 +744,35 @@ function StudioWorkspace() {
     })();
     return () => { cancelled = true; };
   }, [loadState, resumeJobs, project?.id, applyProject]);
+
+  // Same project on another device: pick up its changes and the work it
+  // started when you come back to this tab, and every 20 seconds while the
+  // page is open. Never while you have unsaved edits or a run going here.
+  liveRef.current.runProgress = runProgress;
+  useEffect(() => {
+    if (loadState !== 'ready' || demoModeEnabled || !project?.id) return undefined;
+    let stopped = false;
+    let syncing = false;
+    const sync = async () => {
+      if (stopped || syncing || document.hidden || dirty.current.size || liveRef.current.runProgress) return;
+      syncing = true;
+      try {
+        const isCurrent = guardRef.current.capture();
+        const fresh = await getProject(project.id);
+        if (stopped || !isCurrent() || dirty.current.size || liveRef.current.runProgress) return;
+        // Only when something changed: every load re-signs media links, and
+        // swapping them would restart a video that is playing.
+        if (liveMark(fresh) === liveRef.current.mark) return;
+        applyProject(fresh);
+        setResumeJobs(fresh.active_jobs || []);
+      } catch { /* try again on the next tick */ } finally { syncing = false; }
+    };
+    const onBack = () => { if (!document.hidden) sync(); };
+    document.addEventListener('visibilitychange', onBack);
+    window.addEventListener('focus', onBack);
+    const t = window.setInterval(sync, 20000);
+    return () => { stopped = true; window.clearInterval(t); document.removeEventListener('visibilitychange', onBack); window.removeEventListener('focus', onBack); };
+  }, [loadState, project?.id, applyProject]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
    * Takes and stills in our private storage use 15-minute signed links. When
@@ -1135,7 +1174,8 @@ function StudioWorkspace() {
   }
 
   function fullPlan(quotes) {
-    const made = (id) => { const x = scenesRef.current.find((y) => y.id === id); return Boolean(x?.output_url && !x.output_is_image && !x.still_pending); };
+    // Scenes already being made (here or on another device) are not offered or charged again.
+    const made = (id) => { const x = scenesRef.current.find((y) => y.id === id); return Boolean((x?.output_url && !x.output_is_image && !x.still_pending) || x?.status === 'generating'); };
     const list = quotes.filter(([id, q]) => !made(id) && (q.step === 'animate' || q.then));
     if (!list.length) return null;
     const parts = Object.fromEntries(list.map(([id, q]) => [id, q.step === 'still'
@@ -1432,6 +1472,7 @@ function StudioWorkspace() {
     setGenState('running');
     setGenStartedAt(Date.now());
     let failed = 0;
+    let elsewhere = 0; // scenes another device is already making
     let blocked = 0;
     let made = 0;
     let lastDone = '';
@@ -1461,6 +1502,7 @@ function StudioWorkspace() {
             setScenes((cur) => cur.map((x) => (x.id === s.id ? { ...x, status: 'draft' } : x)));
             // Already made before the refresh: count it as done.
             if (error.status === 409 && /already made/i.test(error.message || '')) { made += 1; lastDone = s.id; }
+            else if (error.data?.code === 'scene_busy') elsewhere += 1;
             else if (error.data?.blocked) { blocked += 1; addBlock(s, error.data); }
             else {
               failed += 1;
@@ -1477,7 +1519,7 @@ function StudioWorkspace() {
         if (resumed) applyProject(fresh);
         setCredits(Number(account.credits ?? 0));
         if (lastDone) setSelectedId(lastDone);
-        setToast(runSummary({ kind: 'still', made, blocked, failed }));
+        setToast(runSummary({ kind: 'still', made, blocked, failed, elsewhere }));
       } catch (error) {
         if (isCurrent()) {
           clearRun(run.projectId);
@@ -1510,6 +1552,7 @@ function StudioWorkspace() {
             pictured = true;
           } catch (error) {
             if (error.status === 409 && /already made/i.test(error.message || '')) pictured = true;
+            else if (error.data?.code === 'scene_busy') { elsewhere += 1; finishItem(id); continue; }
             else if (error.data?.blocked) { blocked += 1; addBlock(s, error.data); }
             else if (error.status === 402) throw error;
             else failed += 1;
@@ -1533,6 +1576,8 @@ function StudioWorkspace() {
             job = await startGeneration({ ...payloadFor(s, { twoStep: run.step === 'fallback' }), confirmed_max_credits: part.video, idempotency_key: runKey(run, id, 'video') });
             if (job?.notices?.length) setToast(job.notices.join(' '));
           } catch (error) {
+            // Already being made on another device: follow it, don't pay twice.
+            if (error.data?.code === 'scene_busy') { elsewhere += 1; finishItem(id); continue; }
             if (!error.data?.blocked) throw error;
             blocked += 1; addBlock(s, error.data);
             setScenes((cur) => cur.map((x) => (x.id === s.id ? { ...x, status: 'draft' } : x)));
@@ -1569,7 +1614,7 @@ function StudioWorkspace() {
       setCredits(Number(account.credits ?? 0));
       if (lastDone) { setSelectedId(lastDone); setCelebrate(lastDone); }
       if (busy.length) { await offerFallback(busy, isCurrent); return; }
-      setToast(runSummary({ kind: 'take', made, blocked, failed }));
+      setToast(runSummary({ kind: 'take', made, blocked, failed, elsewhere }));
     } catch (error) {
       if (!isCurrent()) return;
       clearRun(run.projectId);
