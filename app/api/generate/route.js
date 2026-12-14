@@ -243,7 +243,14 @@ export async function POST(request) {
     let perform = null;
     let motion = null;
     let beat = null;
-    if (operation === 'video' && sceneId && body.use_keyframe === true) {
+    // A sung scene with its picture approved always sings, even if a client
+    // forgot use_keyframe (that sent sung scenes to plain image-to-video).
+    let useKeyframe = body.use_keyframe === true;
+    if (!useKeyframe && operation === 'video' && sceneId && !body.image_url) {
+      const peek = await selectOne('scenes', { id: `eq.${sceneId}` }, 'id,lip_sync,keyframe_url,keyframe_approved,start_ms');
+      useKeyframe = Boolean(peek?.lip_sync && peek.start_ms !== null && peek.keyframe_url && peek.keyframe_approved === true);
+    }
+    if (operation === 'video' && sceneId && useKeyframe) {
       const sc = await selectOne('scenes', { id: `eq.${sceneId}` }, 'id,project_id,title,purpose,prompt,shot_direction,start_ms,end_ms,duration_seconds,lip_sync,lyric_text,keyframe_url,keyframe_approved,motion_asset_id,motion_start_ms');
       if (!sc) return safeError('Scene not found.', 404);
       // A price check may run before the picture exists, so "make everything"

@@ -58,6 +58,7 @@ import {
   sceneHealth,
   serializeShotDirection,
   timelineOffsets,
+  sceneSeconds,
   waveformBars,
   quotedSpeech,
 } from '@/lib/studio/studio-model';
@@ -867,6 +868,8 @@ function StudioWorkspace() {
 
   const hasVideo = Boolean(scene?.output_url && !scene.output_is_image && !scene.still_pending);
   const songIsSound = project?.lane === 'music_video' && Boolean(audioAsset);
+  const upNext = scenes[index + 1];
+  const nextClip = upNext?.output_url && !upNext.output_is_image && !upNext.still_pending ? upNext.output_url : '';
 
   useEffect(() => {
     const v = videoRef.current;
@@ -887,7 +890,7 @@ function StudioWorkspace() {
     if (sequence && index < scenes.length - 1) {
       selectScene(scenes[index + 1].id, { keepPlaying: true });
     } else {
-      setPlaying(false); setSequence(false); setPlayhead(scene?.duration_seconds || 0);
+      setPlaying(false); setSequence(false); setPlayhead(sceneSeconds(scene));
     }
   }, [sequence, index, scenes, scene, selectScene]);
 
@@ -897,7 +900,7 @@ function StudioWorkspace() {
     let raf;
     const tick = (t) => {
       const elapsed = (t - started) / 1000;
-      if (elapsed >= scene.duration_seconds) { advance(); return; }
+      if (elapsed >= sceneSeconds(scene)) { advance(); return; }
       setPlayhead(elapsed);
       raf = requestAnimationFrame(tick);
     };
@@ -909,7 +912,7 @@ function StudioWorkspace() {
 
   function togglePlay() {
     if (!scene) return;
-    if (!playing && playhead >= scene.duration_seconds - 0.05) setPlayhead(0);
+    if (!playing && playhead >= sceneSeconds(scene) - 0.05) setPlayhead(0);
     setPlaying((p) => !p);
   }
 
@@ -1158,7 +1161,8 @@ function StudioWorkspace() {
       // What making it move right after will cost, for "make everything".
       let then = null;
       try {
-        const v = await quoteGeneration(payloadFor(s));
+        // Priced as it will run: from the approved picture (sung scenes sing).
+        const v = await quoteGeneration(payloadFor({ ...s, keyframe_approved: true }));
         const perform = v.engine === 'perform';
         let lip = 0;
         if (!perform && needsLipSync(s)) lip = Number((await quoteGeneration(lipSyncPayload(s))).credits_required) || 0;
@@ -1580,7 +1584,9 @@ function StudioWorkspace() {
           setToast(`Generating ${s.title}...`);
           let job;
           try {
-            job = await startGeneration({ ...payloadFor(s, { twoStep: run.step === 'fallback' }), confirmed_max_credits: part.video, idempotency_key: runKey(run, id, 'video') });
+            // The picture is approved by now (s was read before it was made): sung
+            // scenes must go to the singing model, not plain image-to-video.
+            job = await startGeneration({ ...payloadFor({ ...s, keyframe_approved: true }, { twoStep: run.step === 'fallback' }), confirmed_max_credits: part.video, idempotency_key: runKey(run, id, 'video') });
             if (job?.notices?.length) setToast(job.notices.join(' '));
           } catch (error) {
             // Already being made on another device: follow it, don't pay twice.
@@ -2082,7 +2088,7 @@ function StudioWorkspace() {
                   // Music videos: the song track is the sound, as in the export.
                   // Playing the clip's own copy of the vocal too made an echo.
                   muted={songIsSound}
-                  onTimeUpdate={(e) => { const t = e.currentTarget.currentTime; setPlayhead(t); if (scene.start_ms !== null && t >= scene.duration_seconds) { e.currentTarget.pause(); advance(); } }} onEnded={advance} />
+                  onTimeUpdate={(e) => { const t = e.currentTarget.currentTime; setPlayhead(t); if (scene.start_ms !== null && t >= sceneSeconds(scene)) { e.currentTarget.pause(); advance(); } }} onEnded={advance} />
               ) : scene?.thumbnail_url ? (
                 <img key={scene.id} className={`sx-media ${playing ? 'is-kenburns' : ''}`} src={scene.thumbnail_url} alt={scene.title} referrerPolicy="no-referrer" style={{ animationDuration: `${scene.duration_seconds}s` }} />
               ) : (
@@ -2124,11 +2130,11 @@ function StudioWorkspace() {
                   )}
                 </div>}
               </div>
-              <input className="sx-scrub" type="range" min="0" max={scene?.duration_seconds || 1} step="0.05" value={Math.min(playhead, scene?.duration_seconds || 1)}
+              <input className="sx-scrub" type="range" min="0" max={sceneSeconds(scene) || 1} step="0.05" value={Math.min(playhead, sceneSeconds(scene) || 1)}
               aria-label="Scrub scene" onChange={(e) => { const t = Number(e.target.value); setPlayhead(t); if (videoRef.current && hasVideo) videoRef.current.currentTime = t; }} />
             </div>
             <div className="sx-transport">
-              <span className="sx-time">{formatClock(playhead)} / {formatClock(scene?.duration_seconds)}</span>
+              <span className="sx-time">{formatClock(playhead)} / {formatClock(sceneSeconds(scene))}</span>
               <div className="sx-transport-main">
                 <button type="button" aria-label="Previous scene" onClick={() => step(-1)}><Icon.Prev /></button>
                 <button type="button" className="sx-play" aria-label={playing ? 'Pause' : 'Play'} onClick={togglePlay}>{playing ? <Icon.Pause /> : <Icon.Play />}</button>
@@ -2551,7 +2557,7 @@ function StudioWorkspace() {
                       <b>{s.position}</b><strong>{s.title}</strong><span className="sx-tile-dur">{formatClock(s.duration_seconds)}</span>
                     </span>
                     <span className="sx-tile-audio">
-                      <Waveform peaks={scenePeaks(s)} progress={s.id === selectedId ? playhead / s.duration_seconds : -1} />
+                      <Waveform peaks={scenePeaks(s)} progress={s.id === selectedId ? playhead / (sceneSeconds(s) || 1) : -1} />
                       <span className="sx-tile-dur">{formatClock(s.duration_seconds)}</span>
                     </span>
                   </button>
@@ -2573,6 +2579,8 @@ function StudioWorkspace() {
       </section>
 
       {audioAsset && <audio ref={audioRef} src={audioAsset.preview_url} preload="auto" hidden />}
+      {/* The next scene's clip loads ahead, so playing through cuts straight to it. */}
+      {nextClip && <video key={`pre-${nextClip}`} src={nextClip} preload="auto" muted playsInline hidden aria-hidden="true" />}
 
       {/* ------------------------------------------------ content check */}
       {activeBlock && !genDialog && (
