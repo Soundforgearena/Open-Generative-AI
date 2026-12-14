@@ -3587,3 +3587,13 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .cinex-content-check { border-color: rgba(229, 72, 77, .55) !important; }
 .cinex-content-check-alt { display: grid; gap: 6px; }
 .cinex-content-check-alt textarea { width: 100%; box-sizing: border-box; }
+
+/* Phones and tablets: the page only scrolls up and down.
+   clip (unlike hidden) also stops iOS Safari from panning sideways. */
+html, body { overflow-x: clip; overscroll-behavior-x: none; }
+img, video, canvas, iframe { max-width: 100%; }
+/* iOS zooms into any field under 16px when it's tapped, and the zoomed page
+   then slides left and right. Touch screens get 16px fields. */
+@media (hover: none) and (pointer: coarse) {
+  input, textarea, select { font-size: 16px !important; }
+}

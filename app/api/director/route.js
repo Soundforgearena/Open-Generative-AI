@@ -1,3 +1,4 @@
+import { autoCastFromPhotos, projectFacePhotos } from '../../../lib/music/cast.js';
 import { callRpc, guard, requireSecret, safeError, insertRows, selectOne, selectRows, updateRows } from '../../../lib/cinexvideo-server';
 import { runDirectorOnce } from '../../../lib/director-idempotency';
 import { blockedMessage, moderate } from '../../../lib/moderation/moderate.js';
@@ -325,7 +326,8 @@ async function songProject(user, projectId) {
  */
 async function writeSongConcept(project, body, { takeover = false } = {}) {
   const music = project.director_plan?.music || {};
-  const cast = music.cast || [];
+  // The creator's photos are the artists when no artist has one yet.
+  const cast = autoCastFromPhotos(music.cast || [], await projectFacePhotos(selectRows, project.id));
   const vi = project.visual_identity || {};
   // Takeover directs every slot of the cut the build will make.
   const timeline = takeover && music.lines?.length ? buildTimeline(music.lines, music.duration_ms, { cast }) : [];
@@ -349,7 +351,7 @@ async function writeSongConcept(project, body, { takeover = false } = {}) {
   // Re-read so a timing or cast save made meanwhile is not lost.
   const fresh = await selectOne('projects', { id: `eq.${project.id}` }, 'id,director_plan');
   const plan = fresh?.director_plan || project.director_plan || {};
-  const saved = await updateRows('projects', { id: `eq.${project.id}` }, { director_plan: { ...plan, music: { ...(plan.music || {}), concept } } });
+  const saved = await updateRows('projects', { id: `eq.${project.id}` }, { director_plan: { ...plan, music: { ...(plan.music || {}), cast: (plan.music || {}).cast?.some((c) => c.face_asset_id) ? plan.music.cast : cast, concept } } });
   if (!saved.ok) return { response: safeError('The story could not be saved.', 500) };
   return { usage: model.usage, response: Response.json({ concept }) };
 }

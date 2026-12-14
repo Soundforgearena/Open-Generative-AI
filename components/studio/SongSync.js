@@ -5,6 +5,7 @@
 // always quoted first; reviewing, editing and building scenes are free.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { autoCastFromPhotos } from '../../lib/music/cast.js';
 import {
   buildScenesFromSong,
   getDirectorPricing,
@@ -89,9 +90,11 @@ export default function SongSync({ project, audioAsset, demo = false, onRefresh,
   }, [demo, project?.id, audioAsset?.id, music?.duration_ms, music?.timed_at]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Fresh copy of the cast whenever the saved one changes.
+  // The creator's photos fill in the artists when none has a photo yet
+  // (shown here first, saved with Save artists or when the Director starts).
   useEffect(() => {
-    setStars(music?.cast ? music.cast.map((c) => ({ ...c })) : null);
-  }, [JSON.stringify(music?.cast || null)]); // eslint-disable-line react-hooks/exhaustive-deps
+    setStars(music?.cast ? autoCastFromPhotos(music.cast, faces) : null);
+  }, [JSON.stringify(music?.cast || null), faces.map((f) => f.id).join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (demo || !music?.confirmed || storyPrice) return;
