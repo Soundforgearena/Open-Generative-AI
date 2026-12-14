@@ -217,6 +217,10 @@ export async function POST(request) {
     // decides this, so the face can't be skipped and the price always
     // includes both steps.
     let likeness = null;
+    // Declared before its first use: assigning it inside the likeness block
+    // below while it was declared later threw "Cannot access 'episodeShot'
+    // before initialization" for every scene with a real face.
+    let episodeShot = false;
     if (operation === 'video' && sceneId) {
       likeness = await resolveSceneLikeness(sceneId);
       if (likeness) {
@@ -233,7 +237,6 @@ export async function POST(request) {
     let perform = null;
     let motion = null;
     let beat = null;
-    let episodeShot = false;
     if (operation === 'video' && sceneId && body.use_keyframe === true) {
       const sc = await selectOne('scenes', { id: `eq.${sceneId}` }, 'id,project_id,title,purpose,prompt,shot_direction,start_ms,end_ms,duration_seconds,lip_sync,lyric_text,keyframe_url,keyframe_approved,motion_asset_id,motion_start_ms');
       if (!sc?.keyframe_url || sc.keyframe_approved !== true) {

@@ -89,3 +89,21 @@ test('a scene added later in a series still gets the locked character look', asy
   const still = readFileSync(new URL('../lib/generation/still-job.js', import.meta.url), 'utf8');
   assert.match(still, /scenePrompt = await withSeriesLooks\(scenePrompt, scene\.project_id\);/);
 });
+
+test('music-video takes perform with artist energy; episodes stay story-driven', async () => {
+  const { ARTIST_ENERGY_RULE } = await import('../lib/generation/realism.js');
+  const { tierVideoPayload, STANDARD_VIDEO_MODEL } = await import('../lib/generation/video-tiers.js');
+  const { performPrompt } = await import('../lib/music/likeness.js');
+  const mv = tierVideoPayload(STANDARD_VIDEO_MODEL, { prompt: 'x', image: 'i', duration: 5, episode: false }).prompt;
+  const ep = tierVideoPayload(STANDARD_VIDEO_MODEL, { prompt: 'x', image: 'i', duration: 5, episode: true }).prompt;
+  assert.ok(mv.includes(ARTIST_ENERGY_RULE));
+  assert.ok(!ep.includes(ARTIST_ENERGY_RULE));
+  assert.doesNotMatch(HUMAN_MOTION_RULE, /feet planted|calm five/);
+  assert.match(performPrompt(''), /swagger/);
+  assert.ok(performPrompt('with fierce pride').length <= 130);
+});
+
+test('episodeShot is declared before the likeness block assigns it', () => {
+  const src = readFileSync(new URL('../app/api/generate/route.js', import.meta.url), 'utf8');
+  assert.ok(src.indexOf('let episodeShot') < src.indexOf('episodeShot = project?.lane'), 'TDZ: every face-linked video would throw');
+});
