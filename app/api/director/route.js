@@ -46,6 +46,8 @@ import {
   seriesEpisodeSchema,
 } from '../../../lib/director/series.js';
 import { loadSeriesForEpisode } from '../../../lib/series-store.js';
+import { canWrite } from '../../../lib/studio/access';
+import { SONG_CONCEPT_BRIEF, SONG_CONCEPT_SCHEMA, normalizeSongConcept, songConceptInput } from '../../../lib/music/song-concept.js';
 
 const DIRECTOR_MODEL = directorModel();
 
@@ -304,6 +306,48 @@ async function planSeries(body) {
   return { usage: model.usage, response: Response.json({ series, estimate }) };
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A music video project the user can edit, with its saved song data. */
+async function songProject(user, projectId) {
+  if (!UUID_RE.test(String(projectId || ''))) return null;
+  const project = await selectOne('projects', { id: `eq.${projectId}` }, 'id,owner_id,title,logline,lane,director_plan,visual_identity');
+  if (!project || !canWrite(project, { user })) return null;
+  return project;
+}
+
+/**
+ * Writes a music video's story from its lyrics, with the creator's artists as
+ * the main characters, and saves it on the project for the scene build.
+ */
+async function writeSongConcept(project, body) {
+  const music = project.director_plan?.music || {};
+  const cast = music.cast || [];
+  const vi = project.visual_identity || {};
+  const model = await callDirectorModel({
+    kind: 'song_concept',
+    system: `${DIRECTOR_PERSONA} ${SONG_CONCEPT_BRIEF} Return JSON with title, story, setting, look, artists and shots.`,
+    user: songConceptInput({
+      lyrics: project.director_plan?.lyrics || '',
+      cast,
+      title: project.title,
+      style: [vi.style, vi.style_notes].filter(Boolean).join(', '),
+      notes: typeof body.prompt === 'string' ? body.prompt : '',
+    }),
+    schemaName: 'cinexvideo_song_concept',
+    schema: SONG_CONCEPT_SCHEMA,
+  });
+  if (!model) return { response: safeError('Director service is temporarily unavailable.', 502) };
+  const concept = normalizeSongConcept(model.data, cast);
+  if (!concept) return { response: safeError('Director service is temporarily unavailable.', 502) };
+  // Re-read so a timing or cast save made meanwhile is not lost.
+  const fresh = await selectOne('projects', { id: `eq.${project.id}` }, 'id,director_plan');
+  const plan = fresh?.director_plan || project.director_plan || {};
+  const saved = await updateRows('projects', { id: `eq.${project.id}` }, { director_plan: { ...plan, music: { ...(plan.music || {}), concept } } });
+  if (!saved.ok) return { response: safeError('The story could not be saved.', 500) };
+  return { usage: model.usage, response: Response.json({ concept }) };
+}
+
 /** Public price list for the Director, in credits (1 credit = $0.01). */
 export async function GET(request) {
   let paidAvailable = null;
@@ -324,6 +368,7 @@ export async function GET(request) {
     plan: price('plan'),
     series: price('series'),
     series_episode: price('series_episode'),
+    song_concept: price('song_concept'),
     paid_credits_available: paidAvailable,
     at_cost: atCost,
     policy: DIRECTOR_PRICING_POLICY,
@@ -378,6 +423,12 @@ export async function POST(request) {
       const invalid = validateAssist(body);
       if (invalid) return invalid;
       return await once(() => charge('assist', idempotencyKey, () => handleAssist(body)));
+    }
+    if (body.mode === 'song_concept') {
+      const project = await songProject(user, body.project_id);
+      if (!project) return safeError('Project not found.', 404);
+      if (!String(project.director_plan?.lyrics || '').trim()) return safeError('Add your lyrics first.', 409);
+      return await once(() => charge('song_concept', idempotencyKey, () => writeSongConcept(project, body)));
     }
     if (typeof body.prompt !== 'string' || !body.prompt.trim()) return safeError('Please enter a creative idea.');
     if (body.mode === 'series') return await once(() => charge('series', idempotencyKey, () => planSeries(body)));

@@ -8,10 +8,12 @@ import StudioDirector from './StudioDirector';
 import FacesPanel, { isFace } from './FacesPanel';
 import { runSummary } from '@/lib/studio/run-summary';
 import SongSync from './SongSync';
+import { LIP_SYNC_ESTIMATE_MS, STILL_ESTIMATE_MS, VIDEO_ESTIMATE_MS, batchProgress } from '@/lib/studio/batch-progress';
 import StudioTour, { SHORTCUTS, TOUR_KEY } from './StudioTour';
 import { demoModeEnabled } from '@/lib/demo-mode';
 import {
   createScene,
+  deleteReference,
   deleteScene,
   feelScenes,
   renderFinishedVideoFile,
@@ -247,6 +249,7 @@ function StudioWorkspace() {
   const scenesRef = useRef([]);
   scenesRef.current = scenes;
   const [assets, setAssets] = useState([]);
+  const [removingAsset, setRemovingAsset] = useState(null);
   const [projects, setProjects] = useState([]);
   const [videoOptions, setVideoOptions] = useState([]);
   const [lipSyncOption, setLipSyncOption] = useState(null);
@@ -287,6 +290,8 @@ function StudioWorkspace() {
   const [continueScene, setContinueScene] = useState(null);
   const [lipDialog, setLipDialog] = useState(null);
   const [genState, setGenState] = useState('idle');
+  // Batch progress: { kind, total, done, startedAt, itemStartedAt, estimateMs, title }
+  const [runProgress, setRunProgress] = useState(null);
   const [readiness, setReadiness] = useState(null);
   const [audioPeaks, setAudioPeaks] = useState(null);
   const [uploading, setUploading] = useState(false);
@@ -716,9 +721,9 @@ function StudioWorkspace() {
    * swap in only the media fields, so unsaved edits are untouched.
    */
   const lastMediaRefresh = useRef(0);
-  const refreshMedia = useCallback(async () => {
+  const refreshMedia = useCallback(async ({ force = false } = {}) => {
     if (demoModeEnabled || !projectIdRef.current) return;
-    if (Date.now() - lastMediaRefresh.current < 30_000) return;
+    if (!force && Date.now() - lastMediaRefresh.current < 30_000) return;
     lastMediaRefresh.current = Date.now();
     try {
       const fresh = await getProject(projectIdRef.current);
@@ -727,12 +732,20 @@ function StudioWorkspace() {
         const f = byId.get(x.id);
         return f ? { ...x, output_url: f.output_url, thumbnail_url: f.thumbnail_url, keyframe_url: f.keyframe_url, output_is_image: f.output_is_image, versions: f.versions } : x;
       }));
+      // The song's link expires too: without a fresh one the Studio plays silently.
+      if (Array.isArray(fresh.assets)) setAssets(fresh.assets);
     } catch { /* next failed load will try again */ }
   }, []);
   const onMediaError = useCallback((event) => {
     const el = event.target;
     const src = el?.currentSrc || el?.src || '';
-    if ((el?.tagName === 'IMG' || el?.tagName === 'VIDEO') && /r2\.cloudflarestorage\.com/.test(src)) refreshMedia();
+    if (['IMG', 'VIDEO', 'AUDIO'].includes(el?.tagName) && /r2\.cloudflarestorage\.com|\.supabase\.co\//.test(src)) refreshMedia();
+  }, [refreshMedia]);
+  // Renew the links before they expire, so playback never goes silent mid-session.
+  useEffect(() => {
+    if (demoModeEnabled) return undefined;
+    const t = window.setInterval(() => refreshMedia({ force: true }), 12 * 60 * 1000);
+    return () => window.clearInterval(t);
   }, [refreshMedia]);
 
   function patchScene(id, patch) {
@@ -803,9 +816,9 @@ function StudioWorkspace() {
     if (!a) return;
     if (playing) {
       if (Math.abs(a.currentTime - globalTime) > 0.35) a.currentTime = globalTime;
-      a.play().catch(() => {});
+      a.play().catch(() => { if (a.error) refreshMedia(); });
     } else a.pause();
-  }, [playing, globalTime]);
+  }, [playing, globalTime, refreshMedia]);
 
   const advance = useCallback(() => {
     if (sequence && index < scenes.length - 1) {
@@ -1346,9 +1359,12 @@ function StudioWorkspace() {
     let lastDone = '';
     const doneIds = [];
     const busy = [];
+    const progressStart = Date.now();
+    const track = (done, s, estimateMs) => setRunProgress({ kind: dialog.step === 'still' ? 'still' : 'video', total: targets.length, done, startedAt: progressStart, itemStartedAt: Date.now(), estimateMs, title: s?.title || '' });
     if (dialog.step === 'still') {
       try {
-        for (const s of targets) {
+        for (const [n, s] of targets.entries()) {
+          track(n, s, STILL_ESTIMATE_MS);
           setScenes((cur) => cur.map((x) => (x.id === s.id ? { ...x, status: 'generating' } : x)));
           setToast(`Making the still for ${s.title}...`);
           try {
@@ -1372,15 +1388,16 @@ function StudioWorkspace() {
         if (isCurrent()) setToast(error.status === 402 ? 'Not enough credits. Open Account and billing to add more.' : error.message || 'The still could not be made.');
       } finally {
         genLock.current = false;
-        if (isCurrent()) setGenState('idle');
+        if (isCurrent()) { setGenState('idle'); setRunProgress(null); }
       }
       return;
     }
     try {
-      for (const s of targets) {
+      for (const [n, s] of targets.entries()) {
+        const part = dialog.parts?.[s.id] || { video: dialog.byScene[s.id], lip: 0 };
+        track(n, s, VIDEO_ESTIMATE_MS + (part.lip > 0 ? LIP_SYNC_ESTIMATE_MS : 0));
         setScenes((cur) => cur.map((x) => (x.id === s.id ? { ...x, status: 'generating' } : x)));
         setToast(`Generating ${s.title}...`);
-        const part = dialog.parts?.[s.id] || { video: dialog.byScene[s.id], lip: 0 };
         let job;
         try {
           job = await startGeneration({ ...payloadFor(s, { twoStep: dialog.step === 'fallback' }), confirmed_max_credits: part.video });
@@ -1423,7 +1440,7 @@ function StudioWorkspace() {
       } catch { /* keep local state */ }
     } finally {
       genLock.current = false;
-      if (isCurrent()) setGenState('idle');
+      if (isCurrent()) { setGenState('idle'); setRunProgress(null); }
     }
   }
 
@@ -1630,6 +1647,23 @@ function StudioWorkspace() {
     }
   }
 
+  async function onRemoveAsset(asset) {
+    if (!project || demoModeEnabled) return;
+    if (removingAsset !== asset.id) { setRemovingAsset(asset.id); return; }
+    const isCurrent = guardRef.current.capture();
+    try {
+      await deleteReference(asset.id);
+      const fresh = await getProject(project.id);
+      if (!isCurrent()) return;
+      setAssets(fresh.assets || []);
+      setToast(`${asset.name} removed.`);
+    } catch (error) {
+      if (isCurrent()) setToast(error.message || 'That upload could not be removed.');
+    } finally {
+      if (isCurrent()) setRemovingAsset(null);
+    }
+  }
+
   /* --------------------------------------------------------------- views */
 
   if (loadState !== 'ready') {
@@ -1700,6 +1734,18 @@ function StudioWorkspace() {
 
   return (
     <main className="sx-root" onClick={() => menu && setMenu('')} onErrorCapture={onMediaError}>
+      {runProgress && (() => {
+        const bp = batchProgress(runProgress, now);
+        return (
+          <div className="sx-batch" role="status" aria-live="polite">
+            <div className="sx-batch-text">
+              <strong>{runProgress.kind === 'still' ? 'Making pictures' : 'Making it move'} · {Math.min(runProgress.done + 1, runProgress.total)} of {runProgress.total} · {bp.percent}%</strong>
+              <span>{runProgress.title} · {bp.label} left · keep this tab open</span>
+            </div>
+            <div className="sx-batch-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={bp.percent}><i style={{ width: `${bp.percent}%` }} /></div>
+          </div>
+        );
+      })()}
       {readOnly && (
         <div className="sx-readonly" role="status">
           View only. This project belongs to another user, so nothing you do here is saved or generated.
@@ -1919,7 +1965,22 @@ function StudioWorkspace() {
                   <button type="button" className="sx-head-icon" aria-label={promptOpen ? 'Collapse prompt' : 'Expand prompt'} onClick={() => setPromptOpen((v) => !v)}>{promptOpen ? <Icon.Close /> : <Icon.ChevronDown />}</button>
                 </div>
               </div>
-              {promptOpen && (
+              {promptOpen && !scene && (
+                <div className="sx-prompt-empty">
+                  {project?.lane === 'music_video' && audioAsset ? (
+                    <>
+                      <p>Your song is in. Next, add your lyrics so the scenes can be timed to it.</p>
+                      <button type="button" className="sx-btn sx-btn-gold sx-btn-sm" onClick={() => { setTab('inspector'); setOpen((o) => ({ ...o, sync: true })); }}>Open Song Sync</button>
+                    </>
+                  ) : (
+                    <>
+                      <p>{project?.lane === 'music_video' ? 'Upload your song first, or add a scene to describe one by hand.' : 'Add a scene, then describe what happens in it here.'}</p>
+                      <button type="button" className="sx-btn sx-btn-gold sx-btn-sm" onClick={() => addScene({})}>Add a scene</button>
+                    </>
+                  )}
+                </div>
+              )}
+              {promptOpen && scene && (
                 <>
                   <textarea id="sx-prompt-input" className="sx-prompt-input" value={scene?.prompt || ''} placeholder={advanced ? 'Describe the shot: subject, action, setting, lighting and mood.' : 'Example: A young woman runs through a rainy street at night, looking back in fear.'} maxLength={5000} aria-label={advanced ? 'AI prompt' : 'What happens in this scene'}
                     onChange={(e) => scene && patchScene(scene.id, { prompt: e.target.value })} />
@@ -1974,6 +2035,7 @@ function StudioWorkspace() {
                     onToast={setToast}
                     onCharged={(n) => setCredits((c) => (c === null ? c : Math.max(0, c - n)))}
                     onUpload={() => setTab('assets')}
+                    onAddFace={() => { setOpen((o) => ({ ...o, faces: true })); window.setTimeout(() => document.querySelector('.sx-faces')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50); }}
                     faces={assets.filter(isFace)} />
                 </Section>
               )}
@@ -2212,6 +2274,11 @@ function StudioWorkspace() {
                   <li key={a.id} className="sx-asset">
                     {a.kind === 'audio' ? <span className="sx-asset-icon"><Icon.Wave /></span> : a.kind === 'motion' ? <span className="sx-asset-icon"><Icon.Camera /></span> : a.preview_url ? <img src={a.preview_url} alt="" referrerPolicy="no-referrer" /> : <span className="sx-asset-icon"><Icon.Folder /></span>}
                     <span className="sx-asset-text"><strong>{a.name}</strong><small>{a.kind === 'motion' ? 'dance clip' : a.kind}{a.locked ? ' · locked' : ''}</small></span>
+                    {!a.locked && !demoModeEnabled && (
+                      <button type="button" className={`sx-asset-remove ${removingAsset === a.id ? 'is-confirm' : ''}`} onClick={() => onRemoveAsset(a)} onBlur={() => setRemovingAsset((id) => (id === a.id ? null : id))} aria-label={`Remove ${a.name}`}>
+                        {removingAsset === a.id ? 'Remove?' : <Icon.Close />}
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>

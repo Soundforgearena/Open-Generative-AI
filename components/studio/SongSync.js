@@ -7,10 +7,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   buildScenesFromSong,
+  getDirectorPricing,
   getMusicSync,
   saveLyrics,
   saveLyricTiming,
+  saveSongConcept,
   timeLyrics,
+  writeSongConcept,
 } from '@/lib/cinexvideo-client';
 
 function clock(ms) {
@@ -45,7 +48,9 @@ function castSummary(cast) {
   return ` · ${singers.length} ${singers.length === 1 ? 'singer' : 'singers'} (${names(singers)})${backing.length ? ` · backing chant: ${names(backing)}` : ''}`;
 }
 
-export default function SongSync({ project, audioAsset, demo = false, onRefresh, onToast, onCharged, onUpload, faces = [] }) {
+const MAX_SINGERS = 4;
+
+export default function SongSync({ project, audioAsset, demo = false, onRefresh, onToast, onCharged, onUpload, onAddFace, faces = [] }) {
   const music = project?.music || null;
   const [info, setInfo] = useState(null);
   const [busy, setBusy] = useState('');
@@ -56,6 +61,12 @@ export default function SongSync({ project, audioAsset, demo = false, onRefresh,
   const [resolution, setResolution] = useState('1080p');
   const [brollResolution, setBrollResolution] = useState('720p');
   const [listening, setListening] = useState(false);
+  const [stars, setStars] = useState(null); // editable copy of the singers
+  const [storyNotes, setStoryNotes] = useState('');
+  const [storyDraft, setStoryDraft] = useState(null);
+  const [storyPrice, setStoryPrice] = useState(null);
+  const [confirmStory, setConfirmStory] = useState(false);
+  const [confirmSkip, setConfirmSkip] = useState(false);
   const player = useRef(null);
   const stopAt = useRef(0);
   const polling = useRef(false);
@@ -74,6 +85,16 @@ export default function SongSync({ project, audioAsset, demo = false, onRefresh,
     })();
     return () => { live = false; };
   }, [demo, project?.id, audioAsset?.id, music?.duration_ms, music?.timed_at]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Fresh copy of the cast whenever the saved one changes.
+  useEffect(() => {
+    setStars(music?.cast ? music.cast.map((c) => ({ ...c })) : null);
+  }, [JSON.stringify(music?.cast || null)]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (demo || !music?.confirmed || storyPrice) return;
+    getDirectorPricing().then((p) => setStoryPrice(p?.song_concept || null)).catch(() => {});
+  }, [demo, music?.confirmed, storyPrice]);
 
   const lowConfidence = useMemo(() => (music?.lines || []).filter((l) => l.confidence < 0.5).length, [music]);
 
@@ -184,7 +205,12 @@ export default function SongSync({ project, audioAsset, demo = false, onRefresh,
     await onRefresh?.();
   });
 
-  const build = (replaceTakes) => run('build', async () => {
+  const build = (replaceTakes, { skipChecks = false } = {}) => run('build', async () => {
+    // Ask (never block): scenes built without the artists or the story fall
+    // back to made-up people and generic shots.
+    if (!skipChecks && !replaceTakes && (needsStars || !music?.concept)) { setConfirmSkip(true); return; }
+    setConfirmSkip(false);
+    if (starsChanged) await saveLyricTiming(project.id, { lines: music.lines.map(({ start_ms, end_ms, vocalist }) => ({ start_ms, end_ms, vocalist })), cast: stars, confirmed: true });
     try {
       const r = await buildScenesFromSong(project.id, { replaceTakes, resolution, brollResolution });
       setConfirmBuild(false);
@@ -195,6 +221,117 @@ export default function SongSync({ project, audioAsset, demo = false, onRefresh,
       throw error;
     }
   });
+
+  const singerRows = (stars || []).filter(isSinger);
+  const starsChanged = JSON.stringify(stars || []) !== JSON.stringify(music?.cast || []);
+  const needsStars = singerRows.length > 0 && singerRows.every((c) => !c.face_asset_id && !String(c.description || '').trim());
+
+  function patchStar(key, patch) {
+    setStars((list) => list.map((c) => (c.key === key ? { ...c, ...patch } : c)));
+  }
+
+  function addStar() {
+    setStars((list) => {
+      let n = 2;
+      while (list.some((c) => c.key === `artist-${n}`)) n += 1;
+      return [...list, { key: `artist-${n}`, label: `Artist ${list.filter(isSinger).length + 1}`, role: 'singer', description: '', face_asset_id: null }];
+    });
+  }
+
+  const saveStars = () => run('stars', async () => {
+    await saveLyricTiming(project.id, { lines: music.lines.map(({ start_ms, end_ms, vocalist }) => ({ start_ms, end_ms, vocalist })), cast: stars, confirmed: true });
+    onToast?.('Your artists are saved. They are the main characters in every scene.');
+    await onRefresh?.();
+  });
+
+  const writeStory = () => run('story', async () => {
+    setConfirmStory(false);
+    if (starsChanged) await saveLyricTiming(project.id, { lines: music.lines.map(({ start_ms, end_ms, vocalist }) => ({ start_ms, end_ms, vocalist })), cast: stars, confirmed: true });
+    const r = await writeSongConcept(project.id, { notes: storyNotes });
+    if (r?.credits_charged) onCharged?.(r.credits_charged);
+    setStoryDraft(null);
+    onToast?.('Your video story is written. Read it, change anything, then build your scenes.');
+    await onRefresh?.();
+  });
+
+  const saveStory = () => run('story-save', async () => {
+    await saveSongConcept(project.id, { story: storyDraft });
+    setStoryDraft(null);
+    onToast?.('Story saved.');
+    await onRefresh?.();
+  });
+
+  function starsCard() {
+    if (!stars) return null;
+    return (
+      <div className="sx-stars" aria-label="Who stars in this video">
+        <p className="sx-menu-heading">Who stars in this video</p>
+        <p className="sx-hint">{needsStars ? 'Tell us who the artists are so they are the main characters, not made-up people. Add their photo for their real face, or describe them.' : 'These artists are the main characters in the singing and story shots.'}</p>
+        {singerRows.map((c) => (
+          <div key={c.key} className="sx-star-row">
+            <input className="sx-inline-input" value={c.label} maxLength={60} aria-label="Artist name" placeholder="Artist name" onChange={(e) => patchStar(c.key, { label: e.target.value })} />
+            <span className="sx-select-wrap">
+              <select value={c.face_asset_id || ''} aria-label={`Photo of ${c.label}`} onChange={(e) => patchStar(c.key, { face_asset_id: e.target.value || null })}>
+                <option value="">{faces.length ? 'No photo (describe below)' : 'No photo added yet'}</option>
+                {faces.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+              </select>
+            </span>
+            <input className="sx-inline-input" value={c.description || ''} maxLength={400} aria-label={`What ${c.label} looks like`} placeholder="What they look like: age, hair, skin, outfit" onChange={(e) => patchStar(c.key, { description: e.target.value })} />
+            {/^artist-\d+$/.test(c.key) && <button type="button" className="sx-link-btn" onClick={() => setStars((list) => list.filter((x) => x.key !== c.key))}>Remove</button>}
+          </div>
+        ))}
+        <div className="sx-sync-actions">
+          {onAddFace && <button type="button" className="sx-btn sx-btn-ghost sx-btn-sm" onClick={onAddFace}>Add an artist photo</button>}
+          {singerRows.length < MAX_SINGERS && <button type="button" className="sx-btn sx-btn-ghost sx-btn-sm" onClick={addStar}>Add another artist</button>}
+          {starsChanged && <button type="button" className="sx-btn sx-btn-gold sx-btn-sm" onClick={saveStars} disabled={Boolean(busy)}>{busy === 'stars' ? 'Saving...' : 'Save artists'}</button>}
+        </div>
+        {singerRows.length > 1 && <p className="sx-hint sx-muted">Pick who sings each line in Review timing.</p>}
+      </div>
+    );
+  }
+
+  function storyCard() {
+    const concept = music?.concept;
+    const price = storyPrice?.max_credits;
+    return (
+      <div className="sx-stars" aria-label="Video story">
+        <p className="sx-menu-heading">The video&apos;s story</p>
+        {concept ? (
+          <>
+            {storyDraft === null ? (
+              <p className="sx-story">{concept.story}</p>
+            ) : (
+              <textarea className="sx-inline-input sx-sync-lyrics" rows={5} value={storyDraft} maxLength={1500} aria-label="Video story" onChange={(e) => setStoryDraft(e.target.value)} />
+            )}
+            {concept.setting && <p className="sx-hint sx-muted">Setting: {concept.setting}</p>}
+            <p className="sx-hint sx-muted">{concept.shots.length} story shots written from your lyrics.</p>
+            <div className="sx-sync-actions">
+              {storyDraft === null
+                ? <button type="button" className="sx-btn sx-btn-ghost sx-btn-sm" onClick={() => setStoryDraft(concept.story)}>Edit story</button>
+                : <button type="button" className="sx-btn sx-btn-gold sx-btn-sm" onClick={saveStory} disabled={Boolean(busy)}>Save story</button>}
+              <button type="button" className="sx-btn sx-btn-ghost sx-btn-sm" onClick={() => setConfirmStory(true)} disabled={Boolean(busy)}>Write it again</button>
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="sx-hint">The Director reads your lyrics and writes the video&apos;s setting and the shots between sung lines, so every picture fits what your song is about.</p>
+            <textarea className="sx-inline-input" rows={2} value={storyNotes} maxLength={1500} aria-label="Your idea for the video (optional)" placeholder="Optional: your idea, e.g. two brothers at a family funeral who keep making each other laugh" onChange={(e) => setStoryNotes(e.target.value)} />
+            {!confirmStory && <button type="button" className="sx-btn sx-btn-gold sx-btn-sm" onClick={() => setConfirmStory(true)} disabled={Boolean(busy)}>{price ? `Write my video's story · up to ${price} credits` : "Write my video's story"}</button>}
+          </>
+        )}
+        {confirmStory && (
+          <div className="sx-readiness" role="group" aria-label="Confirm story">
+            <strong>Write the story for up to {price ?? '...'} credits?</strong>
+            <span>Usually about {storyPrice?.typical_credits ?? '...'}. You only pay for what the Director uses, and nothing if it fails.</span>
+            <div className="sx-dialog-actions">
+              <button type="button" className="sx-btn" onClick={() => setConfirmStory(false)}>Cancel</button>
+              <button type="button" className="sx-btn sx-btn-gold" onClick={writeStory} disabled={Boolean(busy)}>{busy === 'story' ? 'Writing...' : 'Confirm'}</button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   if (demo) return <p className="sx-hint">Song Sync is available when you are signed in.</p>;
 
@@ -237,6 +374,8 @@ export default function SongSync({ project, audioAsset, demo = false, onRefresh,
             {lowConfidence ? ` · ${lowConfidence} line${lowConfidence > 1 ? 's' : ''} to check` : ' · all lines matched'}
             {music.built_at ? ` · ${music.scene_count} scenes built` : ''}
           </p>
+          {step !== 'review' && starsCard()}
+          {step !== 'review' && storyCard()}
           {step !== 'review' && (
             <>
               <label className="sx-field" htmlFor="sx-sync-res">
@@ -267,6 +406,16 @@ export default function SongSync({ project, audioAsset, demo = false, onRefresh,
               </button>
             )}
           </div>
+          {confirmSkip && (
+            <div className="sx-readiness" role="alertdialog" aria-label="Build without artists or story">
+              <strong>{needsStars && !music?.concept ? 'Build without your artists and story?' : needsStars ? 'Build without your artists?' : 'Build without a story?'}</strong>
+              <span>{needsStars ? 'The singers will be made-up people. ' : ''}{!music?.concept ? 'The shots between sung lines will only follow the nearby lyrics. ' : ''}You can add these first above.</span>
+              <div className="sx-dialog-actions">
+                <button type="button" className="sx-btn" onClick={() => setConfirmSkip(false)}>Go back</button>
+                <button type="button" className="sx-btn sx-btn-gold" onClick={() => build(false, { skipChecks: true })}>Build anyway</button>
+              </div>
+            </div>
+          )}
           {timingControl(true)}
           {confirmBuild && (
             <div className="sx-readiness is-blocked" role="alertdialog" aria-label="Replace scenes">
@@ -274,7 +423,7 @@ export default function SongSync({ project, audioAsset, demo = false, onRefresh,
               <span>Some scenes already have takes. Rebuilding removes all scenes and their takes. Credits already spent are not refunded.</span>
               <div className="sx-dialog-actions">
                 <button type="button" className="sx-btn" onClick={() => setConfirmBuild(false)}>Keep my scenes</button>
-                <button type="button" className="sx-btn sx-btn-danger" onClick={() => build(true)}>Replace scenes</button>
+                <button type="button" className="sx-btn sx-btn-danger" onClick={() => build(true, { skipChecks: true })}>Replace scenes</button>
               </div>
             </div>
           )}
