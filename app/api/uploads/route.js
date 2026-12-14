@@ -146,6 +146,14 @@ export async function PATCH(request) {
     const project = await selectOne('projects', { id: `eq.${asset.project_id}` }, 'id,owner_id');
     if (!canWrite(project, { user })) return safeError('Reference not found.', 404);
     const patch = {};
+    // An image from My uploads becomes a person in the video (their face is
+    // then used in their scenes). Needs the creator's permission in the same step.
+    if (body.make_person === true) {
+      if (asset.kind !== 'reference' || !asset.storage_path) return safeError('Only an uploaded photo can become a person.', 400);
+      if (body.likeness_consent !== true) return safeError('Confirm you have permission to use this face first.', 409);
+      patch.kind = 'character';
+      asset.kind = 'character';
+    }
     if (typeof body.name === 'string' && body.name.trim()) patch.name = body.name.trim().slice(0, 200);
     if (typeof body.notes === 'string') patch.notes = body.notes.slice(0, 1000);
     if (typeof body.likeness_consent === 'boolean') {

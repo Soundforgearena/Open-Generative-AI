@@ -22,6 +22,7 @@ import {
   getAccount,
   getCatalog,
   getProject,
+  updateReference,
   listProjects,
   preflightGeneration,
   quoteFinishedVideo,
@@ -306,6 +307,7 @@ function StudioWorkspace() {
   const [genState, setGenState] = useState('idle');
   // Batch progress: { kind, total, done, startedAt, itemStartedAt, estimateMs, title }
   const [runProgress, setRunProgress] = useState(null);
+  const [personAsk, setPersonAsk] = useState(null);
   const [readiness, setReadiness] = useState(null);
   const [audioPeaks, setAudioPeaks] = useState(null);
   const [uploading, setUploading] = useState(false);
@@ -439,7 +441,8 @@ function StudioWorkspace() {
         setAtCost(Boolean(account.at_cost));
         const opts = (catalog.options || []).filter((o) => o.operation === 'video');
         setVideoOptions(opts);
-        setLipSyncOption((catalog.options || []).find((o) => o.operation === 'lip_sync') || null);
+        // The separate lip-sync step is retired (sung scenes sync in one go).
+        setLipSyncOption(null);
         setModelKey((k) => k || opts[0]?.model || '');
         const targetId = projectParam || all[0]?.id;
         if (!targetId) { setLoadState('empty'); return; }
@@ -863,6 +866,7 @@ function StudioWorkspace() {
   }, [index, scenes, selectScene]);
 
   const hasVideo = Boolean(scene?.output_url && !scene.output_is_image && !scene.still_pending);
+  const songIsSound = project?.lane === 'music_video' && Boolean(audioAsset);
 
   useEffect(() => {
     const v = videoRef.current;
@@ -1136,7 +1140,8 @@ function StudioWorkspace() {
     };
   }
 
-  const needsLipSync = (s) => Boolean(s?.lip_sync && lipSyncOption);
+  // Lip sync is part of making a sung scene now (one step, no mouth repaint).
+  const needsLipSync = () => false;
 
   /**
    * Credits for one scene. Without an approved still: the still (step 1).
@@ -1383,7 +1388,9 @@ function StudioWorkspace() {
    */
   async function offerFallback(list, isCurrent) {
     const maxSec = Number(videoOption?.max_duration_seconds || 10);
-    const eligible = list.filter((s) => Number(s.duration_seconds) <= maxSec);
+    // Sung scenes never fall back to a plain clip plus a mouth repaint: they
+    // wait for the singing model instead.
+    const eligible = list.filter((s) => Number(s.duration_seconds) <= maxSec && !s.lip_sync);
     const skipped = list.length - eligible.length;
     if (!eligible.length) {
       setToast('The singing model is busy right now. Your credits were returned. Try again in a few minutes.');
@@ -1832,6 +1839,25 @@ function StudioWorkspace() {
     }
   }
 
+  // A photo from My uploads becomes a person (artist or character) whose face
+  // is used in their scenes.
+  async function makePerson(asset) {
+    if (!project) return;
+    const isCurrent = guardRef.current.capture();
+    try {
+      await updateReference(asset.id, { make_person: true, likeness_consent: true });
+      const fresh = await getProject(project.id);
+      if (!isCurrent()) return;
+      applyProject(fresh);
+      setPersonAsk(null);
+      setToast(project.lane === 'music_video'
+        ? `${asset.name} is now one of your artists. Their face is used in their scenes.`
+        : `${asset.name} is now a person in your video. Pick their scenes under "Who is in it".`);
+    } catch (error) {
+      if (isCurrent()) setToast(error.message || 'That photo could not be used.');
+    }
+  }
+
   async function onRemoveAsset(asset) {
     if (!project || demoModeEnabled) return;
     if (removingAsset !== asset.id) { setRemovingAsset(asset.id); return; }
@@ -2053,6 +2079,9 @@ function StudioWorkspace() {
                 <img key={`${scene.id}-still`} className="sx-media" src={scene.keyframe_url} alt={`Preview picture for ${scene.title}`} referrerPolicy="no-referrer" />
               ) : scene?.output_url && !scene.output_is_image ? (
                 <video key={scene.id} ref={videoRef} className="sx-media" src={scene.output_url} poster={scene.thumbnail_url || undefined} playsInline
+                  // Music videos: the song track is the sound, as in the export.
+                  // Playing the clip's own copy of the vocal too made an echo.
+                  muted={songIsSound}
                   onTimeUpdate={(e) => { const t = e.currentTarget.currentTime; setPlayhead(t); if (scene.start_ms !== null && t >= scene.duration_seconds) { e.currentTarget.pause(); advance(); } }} onEnded={advance} />
               ) : scene?.thumbnail_url ? (
                 <img key={scene.id} className={`sx-media ${playing ? 'is-kenburns' : ''}`} src={scene.thumbnail_url} alt={scene.title} referrerPolicy="no-referrer" style={{ animationDuration: `${scene.duration_seconds}s` }} />
@@ -2459,7 +2488,19 @@ function StudioWorkspace() {
                 {assets.map((a) => (
                   <li key={a.id} className="sx-asset">
                     {a.kind === 'audio' ? <span className="sx-asset-icon"><Icon.Wave /></span> : a.kind === 'motion' ? <span className="sx-asset-icon"><Icon.Camera /></span> : a.preview_url ? <img src={a.preview_url} alt="" referrerPolicy="no-referrer" /> : <span className="sx-asset-icon"><Icon.Folder /></span>}
-                    <span className="sx-asset-text"><strong>{a.name}</strong><small>{a.kind === 'motion' ? 'dance clip' : a.kind}{a.locked ? ' · locked' : ''}</small></span>
+                    <span className="sx-asset-text"><strong>{a.name}</strong><small>{a.kind === 'motion' ? 'dance clip' : a.kind === 'character' ? 'person in the video' : a.kind}{a.locked ? ' · locked' : ''}</small>
+                      {a.kind === 'reference' && a.preview_url && !a.locked && !demoModeEnabled && (
+                        personAsk === a.id ? (
+                          <span className="sx-asset-person">
+                            <small>Use this face in the video? Only if it&apos;s you, or you have their permission.</small>
+                            <button type="button" className="sx-btn sx-btn-gold sx-btn-sm" onClick={() => makePerson(a)}>Yes, I have permission</button>
+                            <button type="button" className="sx-link-btn" onClick={() => setPersonAsk(null)}>Cancel</button>
+                          </span>
+                        ) : (
+                          <button type="button" className="sx-link-btn" onClick={() => setPersonAsk(a.id)}>This is a person in my video</button>
+                        )
+                      )}
+                    </span>
                     {!a.locked && !demoModeEnabled && (
                       <button type="button" className={`sx-asset-remove ${removingAsset === a.id ? 'is-confirm' : ''}`} onClick={() => onRemoveAsset(a)} onBlur={() => setRemovingAsset((id) => (id === a.id ? null : id))} aria-label={`Remove ${a.name}`}>
                         {removingAsset === a.id ? 'Remove?' : <Icon.Close />}

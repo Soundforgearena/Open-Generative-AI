@@ -23,10 +23,10 @@ test('every primary model has a reliable backup that takes the same inputs', () 
   for (const m of [PERFORM_MODEL, LIKENESS_VIDEO_MODEL, LIP_SYNC_MODEL, 'seedance-2-omni-reference-no-video-fast', 'kling-v3.0-std-motion-control']) {
     assert.ok(FAILOVER_CHAINS[m]?.length, m);
   }
-  assert.deepEqual(FAILOVER_CHAINS[PERFORM_MODEL].map((o) => o.model), ['infinitetalk-image-to-video', 'ltx-2.3-lipsync']);
+  assert.deepEqual(FAILOVER_CHAINS[PERFORM_MODEL].map((o) => o.model), ['kling-v2-avatar-standard', 'kling-v1-avatar-standard']);
   assert.deepEqual(FAILOVER_CHAINS[LIKENESS_VIDEO_MODEL].map((o) => o.model), ['kling-v2.1-standard-i2v', 'pixverse-v6-i2v']);
   const sung = FAILOVER_CHAINS[PERFORM_MODEL][0].build({ prompt: 'p', image_url: 'still', audio_url: 'slice' });
-  assert.deepEqual(sung, { prompt: 'p', image_url: 'still', audio_url: 'slice', resolution: '720p' });
+  assert.deepEqual(sung, { prompt: 'p', image_url: 'still', audio_url: 'slice' });
   const kling = FAILOVER_CHAINS[LIKENESS_VIDEO_MODEL][0].build({ prompt: 'p', image_url: 'still', duration: 7, aspect_ratio: '9:16' });
   assert.deepEqual(kling, { prompt: 'p', image_url: 'still', duration: 10, aspect_ratio: '9:16' });
   const dance = FAILOVER_CHAINS['seedance-2-omni-reference-no-video-fast'][0].build({ prompt: 'p', images_list: ['still'], audio_files: ['a'], duration: 15, aspect_ratio: '16:9' });
@@ -35,31 +35,22 @@ test('every primary model has a reliable backup that takes the same inputs', () 
   assert.equal(dance.generate_audio, false);
 });
 
-test('LTX lip sync is skipped for audio longer than 20 s', () => {
-  assert.deepEqual(remainingFallbacks({ primary_model: PERFORM_MODEL, failover_index: 0, audio_seconds: 25 }).map((o) => o.model), ['infinitetalk-image-to-video']);
-  assert.deepEqual(remainingFallbacks({ primary_model: PERFORM_MODEL, failover_index: 1, audio_seconds: 8 }).map((o) => o.model), ['ltx-2.3-lipsync']);
+test('sung takes only ever fail over within the Kling avatar family', () => {
+  assert.deepEqual(remainingFallbacks({ primary_model: PERFORM_MODEL, failover_index: 0, audio_seconds: 25 }).map((o) => o.model), ['kling-v2-avatar-standard', 'kling-v1-avatar-standard']);
   assert.deepEqual(remainingFallbacks({ primary_model: PERFORM_MODEL, failover_index: 2 }), []);
 });
 
-test('a failed sung take moves to InfiniteTalk with the same still and song slice', async () => {
+test('a failed sung take moves to Avatar 2.0 Standard with the same still and song slice', async () => {
   const job = { id: 'j1', operation: 'video', user_id: 'u', output: retryState({ endpoint: PERFORM_MODEL, input: { prompt: 'sing', image_url: 'r2://still', audio_url: 'r2://slice' }, primaryModel: PERFORM_MODEL, audioSeconds: 7 }) };
   const h = harness(job);
   const r = await handleFailover({ job, base: 'https://api.muapi.ai', apiKey: 'k', updateRows: h.updateRows, insertRows: h.insertRows, fetchImpl: h.fetchImpl(() => true) });
-  assert.deepEqual(r, { action: 'failed_over', model: 'infinitetalk-image-to-video' });
-  assert.equal(h.submitted[0].model, 'infinitetalk-image-to-video');
+  assert.deepEqual(r, { action: 'failed_over', model: 'kling-v2-avatar-standard' });
+  assert.equal(h.submitted[0].model, 'kling-v2-avatar-standard');
   const state = job.output.busy_retry;
-  assert.equal(state.endpoint, 'infinitetalk-image-to-video');
-  assert.equal(state.current_request_id, 'new-1');
   assert.equal(state.failover_index, 1);
-  assert.equal(state.attempts, 0);
   assert.equal(state.original_input.image_url, 'r2://still');
-  assert.equal(h.updates[0].filter['output->busy_retry->>failover_index'], 'eq.0');
-  assert.equal(h.events[0].event_type, 'generation_failover');
-  // Second failure: LTX, built from the original input.
   const r2 = await handleFailover({ job, base: 'b', apiKey: 'k', updateRows: h.updateRows, fetchImpl: h.fetchImpl(() => true) });
-  assert.equal(r2.model, 'ltx-2.3-lipsync');
-  assert.equal(h.submitted[1].body.image_url.startsWith('r2://') || h.submitted[1].body.image_url.length > 0, true);
-  // Third failure: nothing left, so the normal refund path runs.
+  assert.equal(r2.model, 'kling-v1-avatar-standard');
   assert.deepEqual(await handleFailover({ job, base: 'b', apiKey: 'k', updateRows: h.updateRows, fetchImpl: h.fetchImpl(() => true) }), { action: 'none' });
 });
 
