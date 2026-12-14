@@ -1,11 +1,25 @@
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
+import { isMaintenanceEnabled } from '@/lib/cinexvideo-server';
+
+// Checked on every request: once the site is open, an old link to this page
+// goes to the home page instead of saying the site is closed.
+export const dynamic = 'force-dynamic';
 
 export const metadata = {
   title: 'CineXVideo — Under construction',
   description: 'CineXVideo is building a cinematic AI creation studio.',
 };
 
-export default function UnderConstructionPage() {
+export default async function UnderConstructionPage() {
+  const forcedOn = process.env.CINEXVIDEO_MAINTENANCE_MODE === 'true';
+  let open = false;
+  try {
+    open = !forcedOn && !(await isMaintenanceEnabled());
+  } catch {
+    open = false; // if the setting can't be read, keep showing this page
+  }
+  if (open) redirect('/');
   return (
     <main className="cinex-maintenance-page">
       <div className="cinex-maintenance-glow" aria-hidden="true" />
