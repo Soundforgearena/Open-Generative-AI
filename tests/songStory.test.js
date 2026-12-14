@@ -40,7 +40,8 @@ test('story shots star the artists and use their faces; no party fallback', () =
   const rows = timelineToScenes(timeline, { cast, concept });
   assert.deepEqual(rows[0].features, ['lead']);
   assert.match(rows[0].prompt, /lights a candle, featuring Ishan, grey hoodie, in a small church at dusk/);
-  assert.match(rows[1].prompt, /in a small church at dusk, singing/);
+  assert.match(rows[1].prompt, /in a small church at dusk like a seasoned artist with attitude and swagger/);
+  assert.match(rows[1].prompt, /singing the words "Funeral vibes, we laughing"/);
   const plain = timelineToScenes(timeline, { cast });
   assert.match(plain[0].prompt, /what the words "Funeral vibes, we laughing" are about/);
   assert.doesNotMatch(plain[0].prompt, /dance|carnival/);
@@ -112,7 +113,7 @@ test('Director takeover directs each slot: close-ups, epic wides without lip syn
   }, cast);
   const rows = timelineToScenes(timeline, { cast, concept });
   assert.equal(rows[0].lip_sync, true);
-  assert.match(rows[0].prompt, /close-up, rain on his shoulders, in a rain-soaked cemetery at dawn, close-up, 85mm, slow push-in/);
+  assert.match(rows[0].prompt, /close-up like a seasoned artist with attitude and swagger, mid-move, hands gesturing below the chin, rain on his shoulders, in a rain-soaked cemetery at dawn, close-up, 85mm, slow push-in/);
   assert.equal(rows[1].lip_sync, false, 'an epic wide is not lip-synced');
   assert.deepEqual(rows[1].features, ['lead'], 'the singer still stars in the wide');
   assert.match(rows[1].prompt, /^epic wide shot of the artist performing/);
@@ -124,4 +125,37 @@ test('Director takeover directs each slot: close-ups, epic wides without lip syn
   const other = timelineToScenes([{ ...timeline[0], end_ms: 7000 }, ...timeline.slice(1)], { cast, concept });
   assert.equal(other[1].lip_sync, true);
   assert.match(TAKEOVER_BRIEF, /at least half of the sung slots close or medium/);
+});
+
+test('make everything: video can be priced before the picture exists, but never started', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../app/api/generate/route.js', import.meta.url), 'utf8');
+  assert.match(src, /if \(!quoteOnly && \(!sc\.keyframe_url \|\| sc\.keyframe_approved !== true\)\)/);
+  const studio = readFileSync(new URL('../components/studio/Studio.js', import.meta.url), 'utf8');
+  assert.match(studio, /Ask me to approve each picture before it moves/);
+  assert.match(studio, /await updateScene\(id, \{ keyframe_approved: true \}\)/);
+  const { runEstimate } = await import('../lib/studio/batch-progress.js');
+  assert.equal(runEstimate({ step: 'full', count: 10, pictures: 10 }), 'about 37 minutes');
+});
+
+test('camera coverage: reveal moves between sung shots and in the prompt', async () => {
+  const { coverageFor } = await import('../lib/music/lyrics.js');
+  const { buildProviderPrompt, cameraFromText, MOVEMENTS } = await import('../lib/studio/studio-model.js');
+  assert.equal(coverageFor(0).movement, 'Drone Reveal');
+  assert.equal(coverageFor(2).movement, '360 Orbit');
+  for (const m of ['Pull Back Reveal', '360 Orbit', 'Drone Reveal']) assert.ok(MOVEMENTS.includes(m));
+  assert.equal(cameraFromText('Wide, 360 orbit around the artist').movement, '360 Orbit');
+  assert.equal(cameraFromText('Close-up, pull back to reveal the cathedral').movement, 'Pull Back Reveal');
+  assert.equal(cameraFromText('Aerial drone reveal of the city').movement, 'Drone Reveal');
+  const p = buildProviderPrompt({ prompt: 'The artist on a rooftop', controls: { movement: '360 Orbit' } });
+  assert.match(p, /full 360-degree orbit around the subject/);
+});
+
+test('every tier take carries the moving-camera rule; remakes do not', async () => {
+  const { tierVideoPayload } = await import('../lib/generation/video-tiers.js');
+  const { STANDARD_VIDEO_MODEL } = await import('../lib/generation/video-tiers.js');
+  const a = tierVideoPayload(STANDARD_VIDEO_MODEL, { prompt: 'x', image: 'https://a/b.png', duration: 5, episode: true });
+  assert.match(a.prompt, /Never a frozen face/);
+  const b = tierVideoPayload(STANDARD_VIDEO_MODEL, { prompt: 'x', image: 'https://a/b.png', duration: 5, fix: 'FIX' });
+  assert.doesNotMatch(b.prompt, /Never a frozen face/);
 });

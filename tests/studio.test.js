@@ -17,7 +17,7 @@ test('legacy plain-text shot direction is preserved as notes', () => {
 });
 test('provider prompt carries story, camera language, style and tags', () => {
   const p = buildProviderPrompt({ prompt: 'A dragon over a castle', controls: { shot: 'Wide Shot', movement: 'Slow Push In', angle: 'Low Angle', lens: '35mm (cinematic)', tags: ['8k'] }, style: 'Epic Fantasy' });
-  assert.match(p, /A dragon over a castle/); assert.match(p, /Wide Shot, slow push in, low angle, 35mm lens/); assert.match(p, /Epic Fantasy/); assert.match(p, /8k/);
+  assert.match(p, /A dragon over a castle/); assert.match(p, /Wide Shot, camera slowly pushes in, low angle, 35mm lens/); assert.match(p, /Epic Fantasy/); assert.match(p, /8k/);
   assert.ok(p.length <= 4800);
 });
 test('scene health maps to Flight Path colours', () => {

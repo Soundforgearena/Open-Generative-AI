@@ -204,7 +204,7 @@ const LANE_BRIEF = {
     'Give the artist one signature look and one recurring visual motif the audience will remember. ' +
     'Direct it like a top music-video director: ' +
     'performance shots are the spine. The artist sings straight down the lens with full conviction, and each return to performance is bigger than the last (new location, wardrobe change, more light, more people, wider and higher camera). ' +
-    'Vary the coverage so no two neighbouring scenes share a shot size or camera move: tight close-up on the voice, low-angle hero wide, overhead or drone reveal, handheld push through the crowd, slow-motion detail (hands, hair, fabric, sparks, rain), silhouette against strong backlight. ' +
+    'Vary the coverage so no two neighbouring scenes share a shot size or camera move: tight close-up on the voice, low-angle hero wide, 360 orbit around the artist, pull back reveal from the face to the whole location, overhead or drone reveal, handheld push through the crowd, slow-motion detail (hands, hair, fabric, sparks, rain), silhouette against strong backlight. ' +
     'Give the video a hook in the first chorus: one memorable signature image or move the viewer will screenshot, and pay it off bigger in the final chorus. ' +
     'Use contrast for impact: a quiet, intimate pre-chorus before a chorus that explodes in scale, colour and movement; a bridge that changes the look (new palette or location) before the last lift. ' +
     'Plan at least one show-stopper moment (a crowd that erupts, a dance break, a dramatic weather or light change, a one-take walk-and-sing) and end on a final image that lingers. ' +
@@ -214,12 +214,13 @@ const LANE_BRIEF = {
     'You are planning one episode of a series. Build it like a scripted drama: a hook in the first scene that poses a question, ' +
     'rising conflict scene by scene, a turn or reveal near the end, and a final scene that ends on an unresolved cliffhanger so viewers want the next episode. ' +
     'Keep characters, wardrobe and places consistent so the series feels continuous. ' +
-    'Make it look like a big-budget series people stop scrolling for: open on a striking establishing wide, use distinct, cinematic locations with dramatic light and weather, move the camera with purpose (drone reveal, slow push-in, tracking, low-angle hero), and mix wides, mediums and close-ups with never more than two close-ups in a row. ' +
+    'Make it look like a big-budget series people stop scrolling for: open on a striking establishing wide, use distinct, cinematic locations with dramatic light and weather, move the camera with purpose (drone reveal, pull back reveal, 360 orbit, slow push-in, tracking, low-angle hero), and mix wides, mediums and close-ups with never more than two close-ups in a row. ' +
+    'Every scene has real action: characters walk, search, confront, arrive, leave, react with their whole body; even a dialogue scene shows the speaker doing something in the location (walking and talking, turning to face someone, stepping out of a car), filmed over the shoulder or with a slow orbit, not a static talking head. ' +
     'Characters speak: give scenes where someone talks a dialogue line, the exact words the on-screen character says aloud, ' +
     'written like a screenwriter: subtext over exposition, natural spoken rhythm, one line per shot that fits its duration (about two and a half words per second, never more than 25 words). ' +
     'The prompt must show that character on screen, facing the camera or in profile, mouth visible. Leave dialogue empty for silent, visual beats. ' +
     'If the brief frames the episode for 9:16, plan a vertical drama: the hook lands within three seconds, ' +
-    'favour close-ups and medium close-ups with faces and key action in the centre third of the frame, ' +
+    'favour medium shots and close-ups with faces and key action in the centre third of the frame, still opening each location with a reveal and keeping people in motion, ' +
     'keep each scene to one clear beat of conflict or emotion, and make every scene a reason to keep watching. ' +
     'Any music is background score added in the edit: never have characters dance, sway, nod or move to music or a beat, and never mention music, a song or a beat in a scene prompt.',
 };
