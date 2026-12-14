@@ -16,10 +16,11 @@ test("the Director's written camera wins over the feeling's default", () => {
   assert.equal(c.angle, 'Low Angle', 'what the text does not name keeps the feeling default');
 });
 
-test('episodes never get the music-video crowd cue', () => {
+test('episodes get the feeling but never the music-video gestures, crowd or party light', () => {
   const controls = { emotion: 'release', intensity: 3 };
   const ep = buildProviderPrompt({ prompt: 'Maya alone in a booth.', controls, episode: true });
-  assert.doesNotMatch(ep, /confetti|everyone together/);
+  assert.doesNotMatch(ep, /confetti|everyone together|arms opening|string lights|sway/);
+  assert.match(ep, /The audience should feel catharsis/);
   const mv = buildProviderPrompt({ prompt: 'The crowd.', controls });
   assert.match(mv, /confetti/);
   assert.match(readFileSync(new URL('../components/studio/Studio.js', import.meta.url), 'utf8'), /episode: project\?\.lane !== 'music_video'/);
