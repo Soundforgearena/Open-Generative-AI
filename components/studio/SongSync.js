@@ -67,6 +67,8 @@ export default function SongSync({ project, audioAsset, demo = false, onRefresh,
   const [storyPrice, setStoryPrice] = useState(null);
   const [confirmStory, setConfirmStory] = useState(false);
   const [confirmSkip, setConfirmSkip] = useState(false);
+  const [takeoverAsk, setTakeoverAsk] = useState(false);
+  const [takeoverPrice, setTakeoverPrice] = useState(null);
   const player = useRef(null);
   const stopAt = useRef(0);
   const polling = useRef(false);
@@ -93,7 +95,7 @@ export default function SongSync({ project, audioAsset, demo = false, onRefresh,
 
   useEffect(() => {
     if (demo || !music?.confirmed || storyPrice) return;
-    getDirectorPricing().then((p) => setStoryPrice(p?.song_concept || null)).catch(() => {});
+    getDirectorPricing().then((p) => { setStoryPrice(p?.song_concept || null); setTakeoverPrice(p?.song_takeover || null); }).catch(() => {});
   }, [demo, music?.confirmed, storyPrice]);
 
   const lowConfidence = useMemo(() => (music?.lines || []).filter((l) => l.confidence < 0.5).length, [music]);
@@ -261,6 +263,49 @@ export default function SongSync({ project, audioAsset, demo = false, onRefresh,
     await onRefresh?.();
   });
 
+  // The Director takes over only after the creator says yes on this card.
+  const takeOver = () => run('takeover', async () => {
+    setTakeoverAsk(false);
+    if (starsChanged) await saveLyricTiming(project.id, { lines: music.lines.map(({ start_ms, end_ms, vocalist }) => ({ start_ms, end_ms, vocalist })), cast: stars, confirmed: true });
+    onToast?.('The Director is planning every shot of your video. This takes about a minute.');
+    const r = await writeSongConcept(project.id, { notes: storyNotes, takeover: true });
+    if (r?.credits_charged) onCharged?.(r.credits_charged);
+    const built = await buildScenesFromSong(project.id, { replaceTakes: true, resolution, brollResolution });
+    onToast?.(`The Director planned ${built.scenes} shots: performance, epic wides, story and dance. Next: make the pictures.`);
+    await onRefresh?.();
+  });
+
+  function takeoverCard() {
+    const price = takeoverPrice?.max_credits;
+    const directed = Boolean(music?.concept?.slots?.length);
+    return (
+      <div className="sx-stars sx-takeover" aria-label="Let the Director take over">
+        <p className="sx-menu-heading">{directed ? 'Directed by the AI Director' : 'Let the AI Director take over'}</p>
+        <p className="sx-hint">{directed
+          ? 'Every shot was planned by the Director. You can still change any scene, or ask it to direct again.'
+          : 'The Director plans the whole video for you: the story, several big locations, which lines are close-ups, which are epic wide shots, story moments and dance, and how the camera moves in each one.'}</p>
+        {!takeoverAsk && (
+          <button type="button" className="sx-btn sx-btn-gold sx-btn-sm" onClick={() => setTakeoverAsk(true)} disabled={Boolean(busy)}>
+            {busy === 'takeover' ? 'Directing...' : directed ? 'Direct it again' : 'Let the Director take over'}
+          </button>
+        )}
+        {takeoverAsk && (
+          <div className="sx-readiness" role="alertdialog" aria-label="Allow the Director to take over">
+            <strong>Allow the AI Director to direct this video?</strong>
+            <span>
+              It writes the plan for up to {price ?? '...'} credits (usually about {takeoverPrice?.typical_credits ?? '...'}), then rebuilds every scene from it.
+              {music?.built_at ? ' Your current scenes and their takes are replaced.' : ''} No pictures or videos are made until you see their price and say yes.
+            </span>
+            <div className="sx-dialog-actions">
+              <button type="button" className="sx-btn" onClick={() => setTakeoverAsk(false)}>Not now</button>
+              <button type="button" className="sx-btn sx-btn-gold" onClick={takeOver} disabled={Boolean(busy)}>Yes, take over</button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   function starsCard() {
     if (!stars) return null;
     return (
@@ -375,7 +420,8 @@ export default function SongSync({ project, audioAsset, demo = false, onRefresh,
             {music.built_at ? ` · ${music.scene_count} scenes built` : ''}
           </p>
           {step !== 'review' && starsCard()}
-          {step !== 'review' && storyCard()}
+          {step !== 'review' && takeoverCard()}
+          {step !== 'review' && !music?.concept?.slots?.length && storyCard()}
           {step !== 'review' && (
             <>
               <label className="sx-field" htmlFor="sx-sync-res">

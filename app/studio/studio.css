@@ -739,3 +739,4 @@
 .sx-batch-text span { color: var(--sx-muted); font-size: 12px; }
 .sx-batch-bar { height: 6px; border-radius: 3px; background: #262a31; overflow: hidden; }
 .sx-batch-bar i { display: block; height: 100%; background: linear-gradient(90deg, #e4b45e, #f6d08a); transition: width 1s linear; }
+.sx-takeover { border-color: #e4b45e55; background: linear-gradient(180deg, #1c1a14, transparent); }
