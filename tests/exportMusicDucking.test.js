@@ -73,3 +73,13 @@ test('real ffmpeg render: music dips while a scene speaks, then returns', { skip
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('every audio chain ends pinned to 48 kHz stereo (ffmpeg 5.1 loses the layout after loudnorm)', async () => {
+  const { PIN_STEREO } = await import('../lib/exports/render-video.js');
+  for (const chain of [VOICE_LOUDNESS, MUSIC_BED_LOUDNESS, LIMITER, LOUDNESS]) assert.ok(chain.endsWith(PIN_STEREO));
+  const clips = [{ hasAudio: true, duration: 5 }, { hasAudio: false, duration: 5 }];
+  for (const audioMix of ['duck', 'replace']) {
+    const graph = buildFilterGraph({ clips, size: { width: 1920, height: 1080 }, silenceIndexes: { 1: 2 }, logoIndex: 3, wordmarkIndex: 4, audioMix });
+    assert.match(graph, /(channel_layouts=stereo|afade=t=out:st=[\d.]+:d=[\d.]+)\[aout\]$|channel_layouts=stereo\[aout\]/);
+  }
+});
