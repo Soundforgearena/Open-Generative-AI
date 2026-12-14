@@ -24,6 +24,7 @@ import { loudnessCurve, windowEnergies } from '../../../../../lib/music/energy';
 import { cameraFor, emotionNote } from '../../../../../lib/director/emotion';
 import { parseShotDirection, serializeShotDirection } from '../../../../../lib/studio/studio-model';
 import { projectSong, withSongFile } from '../../../../../lib/music/audio';
+import { editSongConcept } from '../../../../../lib/music/song-concept';
 import { OVERLAP_FACTOR, transcribeSong } from '../../../../../lib/music/transcribe';
 import { run as runTool } from '../../../../../lib/exports/render-video';
 import { existsSync } from 'node:fs';
@@ -222,18 +223,32 @@ async function hearWindow(file, prompt) {
   throw new Error('transcription failed');
 }
 
+const MAX_SINGERS = 4;
+
+function castMember(edit, base) {
+  return {
+    key: base.key,
+    label: String(edit.label || base.label || 'Artist').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Artist',
+    role: ['singer', 'backing'].includes(edit.role) ? edit.role : base.role || 'singer',
+    description: String(edit.description ?? base.description ?? '').slice(0, 400),
+    face_asset_id: typeof (edit.face_asset_id ?? base.face_asset_id) === 'string' ? (edit.face_asset_id ?? base.face_asset_id) : null,
+  };
+}
+
+/**
+ * The cast from the lyrics, with the creator's edits. Creators can also add
+ * artists the lyrics don't tag (key "artist-2", "artist-3"...), up to four
+ * singers in all, and remove ones they added.
+ */
 function cleanCast(input, parsed) {
   const given = Array.isArray(input) ? input : [];
-  return parsed.map((c) => {
-    const edit = given.find((g) => g?.key === c.key) || {};
-    return {
-      key: c.key,
-      label: String(edit.label || c.label).slice(0, 60),
-      role: ['singer', 'backing'].includes(edit.role) ? edit.role : c.role || 'singer',
-      description: String(edit.description ?? c.description ?? '').slice(0, 400),
-      face_asset_id: typeof (edit.face_asset_id ?? c.face_asset_id) === 'string' ? (edit.face_asset_id ?? c.face_asset_id) : null,
-    };
-  });
+  const cast = parsed.map((c) => castMember(given.find((g) => g?.key === c.key) || {}, c));
+  for (const g of given) {
+    if (!/^artist-\d{1,2}$/.test(String(g?.key || '')) || cast.some((c) => c.key === g.key)) continue;
+    if (cast.filter((c) => c.role === 'singer').length >= MAX_SINGERS) break;
+    cast.push(castMember({ ...g, role: 'singer' }, { key: g.key, role: 'singer' }));
+  }
+  return cast;
 }
 
 /** Keep only faces that are this project's consented character photos. */
@@ -368,22 +383,46 @@ export async function POST(request, { params }) {
     if (!music?.lines?.length) return safeError('Time your lyrics first.', 409);
     const edits = Array.isArray(body.lines) ? body.lines : [];
     if (edits.length !== music.lines.length) return safeError('The lyric lines changed. Time the song again.', 409);
+    // Start from the cast the lyrics name today (keeping saved edits), so
+    // stale entries from an older reading of the lyrics drop out.
+    const lyricCast = parseLyrics(String(project.director_plan?.lyrics || '')).cast;
+    const base = lyricCast.length ? lyricCast.map((c) => (music.cast || []).find((m) => m.key === c.key) || c) : music.cast || [];
+    const cast = await verifiedFaces(project.id, cleanCast(body.cast ?? music.cast, base));
+    const firstSinger = cast.find((c) => (c.role || 'singer') === 'singer')?.key || 'lead';
+    const known = (key) => key === 'both' || cast.some((c) => c.key === key);
     const merged = music.lines.map((line, i) => ({
       ...line,
       start_ms: Number(edits[i]?.start_ms),
       end_ms: Number(edits[i]?.end_ms),
-      vocalist: edits[i]?.vocalist === 'both' || (music.cast || []).some((c) => c.key === edits[i]?.vocalist) ? edits[i].vocalist : line.vocalist,
+      vocalist: known(edits[i]?.vocalist) ? edits[i].vocalist : known(line.vocalist) ? line.vocalist : firstSinger,
     }));
     if (merged.some((l) => !Number.isFinite(l.start_ms) || !Number.isFinite(l.end_ms))) return safeError('Every line needs a start and end time.', 400);
     const next = {
       ...music,
       lines: normalizeTimedLines(merged, music.duration_ms),
-      cast: await verifiedFaces(project.id, cleanCast(body.cast ?? music.cast, music.cast || [])),
+      cast,
       confirmed: Boolean(body.confirmed),
     };
     const saved = await saveMusic(project, next);
     if (!saved.ok) return safeError('Timing could not be saved.', 500);
     if (music.built_at) await linkSingerFaces(project.id, next.cast);
+    return Response.json({ music: next });
+  }
+
+  // The creator's edits to the video's story (free). Writing it is a paid
+  // Director call (POST /api/director, mode song_concept).
+  if (action === 'concept') {
+    const music = musicOf(project);
+    if (!music?.concept) return safeError('Write the video story first.', 409);
+    if (body.clear === true) {
+      const { concept, ...rest } = music; // eslint-disable-line no-unused-vars
+      const saved = await saveMusic(project, rest);
+      if (!saved.ok) return safeError('The story could not be saved.', 500);
+      return Response.json({ music: rest });
+    }
+    const next = { ...music, concept: editSongConcept(music.concept, body.concept || {}, music.cast || []) };
+    const saved = await saveMusic(project, next);
+    if (!saved.ok) return safeError('The story could not be saved.', 500);
     return Response.json({ music: next });
   }
 
@@ -402,7 +441,7 @@ export async function POST(request, { params }) {
     const cast = await verifiedFaces(project.id, music.cast || []);
     const timeline = buildTimeline(music.lines, music.duration_ms, { cast });
     const energies = await songEnergies(project.id, timeline);
-    const rows = timelineToScenes(timeline, { cast, style, resolution: body.resolution, brollResolution: body.broll_resolution, energies });
+    const rows = timelineToScenes(timeline, { cast, style, resolution: body.resolution, brollResolution: body.broll_resolution, energies, concept: music.concept || null });
     if (!rows.length) return safeError('No scenes could be built from this song.', 409);
     if (rows.length > 80) return safeError('This song needs more scenes than one project allows.', 409);
     if (scenes.length) {
@@ -410,10 +449,12 @@ export async function POST(request, { params }) {
       if (removed?.ok === false) return safeError('Old scenes could not be cleared.', 500);
     }
     const faceOf = (key) => cast.find((c) => c.key === key)?.face_asset_id || null;
-    const inserted = await insertRows('scenes', rows.map((r) => ({
+    const inserted = await insertRows('scenes', rows.map(({ features = [], ...r }) => ({
       ...r,
       project_id: project.id,
-      character_asset_id: r.lip_sync ? faceOf(r.vocalist) : null,
+      // Sung shots use the singer's face; story shots use the face of the
+      // first artist in them, so the creator's artists are the main characters.
+      character_asset_id: r.lip_sync ? faceOf(r.vocalist) : features.map(faceOf).find(Boolean) || null,
     })));
     if (!inserted.ok) return safeError('Scenes could not be created.', 500);
     await saveMusic(project, { ...music, built_at: new Date().toISOString(), scene_count: rows.length });

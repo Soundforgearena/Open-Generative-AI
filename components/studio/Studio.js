@@ -8,6 +8,7 @@ import StudioDirector from './StudioDirector';
 import FacesPanel, { isFace } from './FacesPanel';
 import { runSummary } from '@/lib/studio/run-summary';
 import SongSync from './SongSync';
+import { LIP_SYNC_ESTIMATE_MS, STILL_ESTIMATE_MS, VIDEO_ESTIMATE_MS, batchProgress } from '@/lib/studio/batch-progress';
 import StudioTour, { SHORTCUTS, TOUR_KEY } from './StudioTour';
 import { demoModeEnabled } from '@/lib/demo-mode';
 import {
@@ -289,6 +290,8 @@ function StudioWorkspace() {
   const [continueScene, setContinueScene] = useState(null);
   const [lipDialog, setLipDialog] = useState(null);
   const [genState, setGenState] = useState('idle');
+  // Batch progress: { kind, total, done, startedAt, itemStartedAt, estimateMs, title }
+  const [runProgress, setRunProgress] = useState(null);
   const [readiness, setReadiness] = useState(null);
   const [audioPeaks, setAudioPeaks] = useState(null);
   const [uploading, setUploading] = useState(false);
@@ -718,9 +721,9 @@ function StudioWorkspace() {
    * swap in only the media fields, so unsaved edits are untouched.
    */
   const lastMediaRefresh = useRef(0);
-  const refreshMedia = useCallback(async () => {
+  const refreshMedia = useCallback(async ({ force = false } = {}) => {
     if (demoModeEnabled || !projectIdRef.current) return;
-    if (Date.now() - lastMediaRefresh.current < 30_000) return;
+    if (!force && Date.now() - lastMediaRefresh.current < 30_000) return;
     lastMediaRefresh.current = Date.now();
     try {
       const fresh = await getProject(projectIdRef.current);
@@ -729,12 +732,20 @@ function StudioWorkspace() {
         const f = byId.get(x.id);
         return f ? { ...x, output_url: f.output_url, thumbnail_url: f.thumbnail_url, keyframe_url: f.keyframe_url, output_is_image: f.output_is_image, versions: f.versions } : x;
       }));
+      // The song's link expires too: without a fresh one the Studio plays silently.
+      if (Array.isArray(fresh.assets)) setAssets(fresh.assets);
     } catch { /* next failed load will try again */ }
   }, []);
   const onMediaError = useCallback((event) => {
     const el = event.target;
     const src = el?.currentSrc || el?.src || '';
-    if ((el?.tagName === 'IMG' || el?.tagName === 'VIDEO') && /r2\.cloudflarestorage\.com/.test(src)) refreshMedia();
+    if (['IMG', 'VIDEO', 'AUDIO'].includes(el?.tagName) && /r2\.cloudflarestorage\.com|\.supabase\.co\//.test(src)) refreshMedia();
+  }, [refreshMedia]);
+  // Renew the links before they expire, so playback never goes silent mid-session.
+  useEffect(() => {
+    if (demoModeEnabled) return undefined;
+    const t = window.setInterval(() => refreshMedia({ force: true }), 12 * 60 * 1000);
+    return () => window.clearInterval(t);
   }, [refreshMedia]);
 
   function patchScene(id, patch) {
@@ -805,9 +816,9 @@ function StudioWorkspace() {
     if (!a) return;
     if (playing) {
       if (Math.abs(a.currentTime - globalTime) > 0.35) a.currentTime = globalTime;
-      a.play().catch(() => {});
+      a.play().catch(() => { if (a.error) refreshMedia(); });
     } else a.pause();
-  }, [playing, globalTime]);
+  }, [playing, globalTime, refreshMedia]);
 
   const advance = useCallback(() => {
     if (sequence && index < scenes.length - 1) {
@@ -1348,9 +1359,12 @@ function StudioWorkspace() {
     let lastDone = '';
     const doneIds = [];
     const busy = [];
+    const progressStart = Date.now();
+    const track = (done, s, estimateMs) => setRunProgress({ kind: dialog.step === 'still' ? 'still' : 'video', total: targets.length, done, startedAt: progressStart, itemStartedAt: Date.now(), estimateMs, title: s?.title || '' });
     if (dialog.step === 'still') {
       try {
-        for (const s of targets) {
+        for (const [n, s] of targets.entries()) {
+          track(n, s, STILL_ESTIMATE_MS);
           setScenes((cur) => cur.map((x) => (x.id === s.id ? { ...x, status: 'generating' } : x)));
           setToast(`Making the still for ${s.title}...`);
           try {
@@ -1374,15 +1388,16 @@ function StudioWorkspace() {
         if (isCurrent()) setToast(error.status === 402 ? 'Not enough credits. Open Account and billing to add more.' : error.message || 'The still could not be made.');
       } finally {
         genLock.current = false;
-        if (isCurrent()) setGenState('idle');
+        if (isCurrent()) { setGenState('idle'); setRunProgress(null); }
       }
       return;
     }
     try {
-      for (const s of targets) {
+      for (const [n, s] of targets.entries()) {
+        const part = dialog.parts?.[s.id] || { video: dialog.byScene[s.id], lip: 0 };
+        track(n, s, VIDEO_ESTIMATE_MS + (part.lip > 0 ? LIP_SYNC_ESTIMATE_MS : 0));
         setScenes((cur) => cur.map((x) => (x.id === s.id ? { ...x, status: 'generating' } : x)));
         setToast(`Generating ${s.title}...`);
-        const part = dialog.parts?.[s.id] || { video: dialog.byScene[s.id], lip: 0 };
         let job;
         try {
           job = await startGeneration({ ...payloadFor(s, { twoStep: dialog.step === 'fallback' }), confirmed_max_credits: part.video });
@@ -1425,7 +1440,7 @@ function StudioWorkspace() {
       } catch { /* keep local state */ }
     } finally {
       genLock.current = false;
-      if (isCurrent()) setGenState('idle');
+      if (isCurrent()) { setGenState('idle'); setRunProgress(null); }
     }
   }
 
@@ -1719,6 +1734,18 @@ function StudioWorkspace() {
 
   return (
     <main className="sx-root" onClick={() => menu && setMenu('')} onErrorCapture={onMediaError}>
+      {runProgress && (() => {
+        const bp = batchProgress(runProgress, now);
+        return (
+          <div className="sx-batch" role="status" aria-live="polite">
+            <div className="sx-batch-text">
+              <strong>{runProgress.kind === 'still' ? 'Making pictures' : 'Making it move'} · {Math.min(runProgress.done + 1, runProgress.total)} of {runProgress.total} · {bp.percent}%</strong>
+              <span>{runProgress.title} · {bp.label} left · keep this tab open</span>
+            </div>
+            <div className="sx-batch-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={bp.percent}><i style={{ width: `${bp.percent}%` }} /></div>
+          </div>
+        );
+      })()}
       {readOnly && (
         <div className="sx-readonly" role="status">
           View only. This project belongs to another user, so nothing you do here is saved or generated.
@@ -2008,6 +2035,7 @@ function StudioWorkspace() {
                     onToast={setToast}
                     onCharged={(n) => setCredits((c) => (c === null ? c : Math.max(0, c - n)))}
                     onUpload={() => setTab('assets')}
+                    onAddFace={() => { setOpen((o) => ({ ...o, faces: true })); window.setTimeout(() => document.querySelector('.sx-faces')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50); }}
                     faces={assets.filter(isFace)} />
                 </Section>
               )}

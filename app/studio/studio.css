@@ -730,3 +730,12 @@
 .sx-asset-remove.is-confirm { color: #ff8a80; font-weight: 600; }
 .sx-prompt-empty { display: grid; gap: 10px; justify-items: start; padding: 12px 4px; }
 .sx-prompt-empty p { margin: 0; font-size: 13px; color: var(--sx-muted); }
+.sx-stars { display: grid; gap: 8px; padding: 10px; margin: 8px 0; border: 1px solid var(--sx-line, #2a2e35); border-radius: 10px; }
+.sx-star-row { display: grid; gap: 6px; padding-bottom: 8px; border-bottom: 1px dashed var(--sx-line, #2a2e35); }
+.sx-star-row:last-of-type { border-bottom: 0; }
+.sx-story { margin: 0; font-size: 13px; line-height: 1.5; }
+.sx-batch { position: sticky; top: 0; z-index: 30; display: grid; gap: 6px; padding: 10px 14px; background: #15181d; border-bottom: 1px solid #2a2e35; }
+.sx-batch-text { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; font-size: 13px; }
+.sx-batch-text span { color: var(--sx-muted); font-size: 12px; }
+.sx-batch-bar { height: 6px; border-radius: 3px; background: #262a31; overflow: hidden; }
+.sx-batch-bar i { display: block; height: 100%; background: linear-gradient(90deg, #e4b45e, #f6d08a); transition: width 1s linear; }

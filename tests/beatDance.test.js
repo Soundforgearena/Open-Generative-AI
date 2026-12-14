@@ -76,11 +76,12 @@ test('crowds, dancers and the backing group are mixed by default', async () => {
   assert.match(own, /three bridesmaids chanting/);
 });
 
-test('the mixed-crowd wording never turns a non-dance scene into a paid dance shot', async () => {
+test('only a story that is about dancing becomes a paid dance shot', async () => {
   const { scenePrompt } = await import('../lib/music/lyrics.js');
-  const p = scenePrompt({ lip_sync: false, section: 'Hook' }, { index: 4 }); // reaction shots
-  assert.equal(isDanceScene({ prompt: p }), false);
-  const d = scenePrompt({ lip_sync: false, section: 'Intro' }, { index: 0 }); // crowd dance
+  const plain = scenePrompt({ lip_sync: false, section: 'Hook', near_lyric: 'We carry on strong' }, { index: 4 });
+  assert.equal(isDanceScene({ prompt: plain }), false);
+  const concept = { setting: 'a village square at dusk', look: '', artists: [], shots: [{ prompt: 'the whole village dances in the square', features: [] }] };
+  const d = scenePrompt({ lip_sync: false, section: 'Intro' }, { index: 0, concept, brollIndex: 0 });
   assert.equal(isDanceScene({ prompt: d }), true);
 });
 
