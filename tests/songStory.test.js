@@ -137,3 +137,25 @@ test('make everything: video can be priced before the picture exists, but never 
   const { runEstimate } = await import('../lib/studio/batch-progress.js');
   assert.equal(runEstimate({ step: 'full', count: 10, pictures: 10 }), 'about 37 minutes');
 });
+
+test('camera coverage: reveal moves between sung shots and in the prompt', async () => {
+  const { coverageFor } = await import('../lib/music/lyrics.js');
+  const { buildProviderPrompt, cameraFromText, MOVEMENTS } = await import('../lib/studio/studio-model.js');
+  assert.equal(coverageFor(0).movement, 'Drone Reveal');
+  assert.equal(coverageFor(2).movement, '360 Orbit');
+  for (const m of ['Pull Back Reveal', '360 Orbit', 'Drone Reveal']) assert.ok(MOVEMENTS.includes(m));
+  assert.equal(cameraFromText('Wide, 360 orbit around the artist').movement, '360 Orbit');
+  assert.equal(cameraFromText('Close-up, pull back to reveal the cathedral').movement, 'Pull Back Reveal');
+  assert.equal(cameraFromText('Aerial drone reveal of the city').movement, 'Drone Reveal');
+  const p = buildProviderPrompt({ prompt: 'The artist on a rooftop', controls: { movement: '360 Orbit' } });
+  assert.match(p, /full 360-degree orbit around the subject/);
+});
+
+test('every tier take carries the moving-camera rule; remakes do not', async () => {
+  const { tierVideoPayload } = await import('../lib/generation/video-tiers.js');
+  const { STANDARD_VIDEO_MODEL } = await import('../lib/generation/video-tiers.js');
+  const a = tierVideoPayload(STANDARD_VIDEO_MODEL, { prompt: 'x', image: 'https://a/b.png', duration: 5, episode: true });
+  assert.match(a.prompt, /Never a frozen face/);
+  const b = tierVideoPayload(STANDARD_VIDEO_MODEL, { prompt: 'x', image: 'https://a/b.png', duration: 5, fix: 'FIX' });
+  assert.doesNotMatch(b.prompt, /Never a frozen face/);
+});
