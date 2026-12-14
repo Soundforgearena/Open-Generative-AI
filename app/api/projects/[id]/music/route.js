@@ -25,6 +25,7 @@ import { cameraFor, emotionNote } from '../../../../../lib/director/emotion';
 import { parseShotDirection, serializeShotDirection } from '../../../../../lib/studio/studio-model';
 import { projectSong, withSongFile } from '../../../../../lib/music/audio';
 import { editSongConcept } from '../../../../../lib/music/song-concept';
+import { autoCastFromPhotos, projectFacePhotos } from '../../../../../lib/music/cast';
 import { OVERLAP_FACTOR, transcribeSong } from '../../../../../lib/music/transcribe';
 import { run as runTool } from '../../../../../lib/exports/render-video';
 import { existsSync } from 'node:fs';
@@ -438,7 +439,8 @@ export async function POST(request, { params }) {
     }
     const vi = project.visual_identity || {};
     const style = [vi.style, vi.style_notes].filter(Boolean).join(', ').slice(0, 300);
-    const cast = await verifiedFaces(project.id, music.cast || []);
+    // The creator's photos are the artists when no artist has one yet.
+    const cast = await verifiedFaces(project.id, autoCastFromPhotos(music.cast || [], await projectFacePhotos(selectRows, project.id)));
     const timeline = buildTimeline(music.lines, music.duration_ms, { cast });
     const energies = await songEnergies(project.id, timeline);
     const rows = timelineToScenes(timeline, { cast, style, resolution: body.resolution, brollResolution: body.broll_resolution, energies, concept: music.concept || null });
@@ -457,7 +459,7 @@ export async function POST(request, { params }) {
       character_asset_id: r.lip_sync ? faceOf(r.vocalist) : features.map(faceOf).find(Boolean) || null,
     })));
     if (!inserted.ok) return safeError('Scenes could not be created.', 500);
-    await saveMusic(project, { ...music, built_at: new Date().toISOString(), scene_count: rows.length });
+    await saveMusic(project, { ...music, cast, built_at: new Date().toISOString(), scene_count: rows.length });
     return Response.json({ scenes: rows.length, lip_sync_scenes: rows.filter((r) => r.lip_sync).length });
   }
 

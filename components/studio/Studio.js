@@ -2181,11 +2181,12 @@ function StudioWorkspace() {
               )}
               <Section icon={Icon.Face} title={advanced ? 'Cast Faces' : 'Who is in it'} open={open.faces} onToggle={() => setOpen((o) => ({ ...o, faces: !o.faces }))}>
                 {scene && (
-                  <Select id="in-face" label={`Face in scene ${index + 1}`}
+                  <Select id="in-face" label={advanced ? `Face in scene ${index + 1}` : `Who is in scene ${index + 1}`}
                     value={scene.character_asset_id || ''}
                     options={[{ value: '', label: advanced ? 'No real face' : 'Nobody real (made-up person)' }, ...assets.filter(isFace).map((a) => ({ value: a.id, label: a.name }))]}
                     onChange={(v) => patchScene(scene.id, { character_asset_id: v || null })} />
                 )}
+                {scene && !advanced && assets.some(isFace) && <p className="sx-hint">Swap who appears in this scene. The next picture and video for this scene use that person&apos;s face.</p>}
                 <label className="sx-toggle sx-match-toggle">
                   <input type="checkbox" checked={vi.match_characters !== false} onChange={(e) => patchVisualIdentity({ match_characters: e.target.checked })} />
                   <span className="sx-toggle-track" aria-hidden="true" />
