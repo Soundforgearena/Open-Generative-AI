@@ -58,6 +58,7 @@ import {
   sceneHealth,
   serializeShotDirection,
   timelineOffsets,
+  sceneSeconds,
   waveformBars,
   quotedSpeech,
 } from '@/lib/studio/studio-model';
@@ -867,6 +868,8 @@ function StudioWorkspace() {
 
   const hasVideo = Boolean(scene?.output_url && !scene.output_is_image && !scene.still_pending);
   const songIsSound = project?.lane === 'music_video' && Boolean(audioAsset);
+  const upNext = scenes[index + 1];
+  const nextClip = upNext?.output_url && !upNext.output_is_image && !upNext.still_pending ? upNext.output_url : '';
 
   useEffect(() => {
     const v = videoRef.current;
@@ -887,7 +890,7 @@ function StudioWorkspace() {
     if (sequence && index < scenes.length - 1) {
       selectScene(scenes[index + 1].id, { keepPlaying: true });
     } else {
-      setPlaying(false); setSequence(false); setPlayhead(scene?.duration_seconds || 0);
+      setPlaying(false); setSequence(false); setPlayhead(sceneSeconds(scene));
     }
   }, [sequence, index, scenes, scene, selectScene]);
 
@@ -897,7 +900,7 @@ function StudioWorkspace() {
     let raf;
     const tick = (t) => {
       const elapsed = (t - started) / 1000;
-      if (elapsed >= scene.duration_seconds) { advance(); return; }
+      if (elapsed >= sceneSeconds(scene)) { advance(); return; }
       setPlayhead(elapsed);
       raf = requestAnimationFrame(tick);
     };
@@ -909,8 +912,40 @@ function StudioWorkspace() {
 
   function togglePlay() {
     if (!scene) return;
-    if (!playing && playhead >= scene.duration_seconds - 0.05) setPlayhead(0);
+    if (!playing && playhead >= sceneSeconds(scene) - 0.05) setPlayhead(0);
     setPlaying((p) => !p);
+  }
+
+  // Watch: the whole video as one edited film (the same editor pass as the
+  // download: dissolves at the cuts and colour matching, on the song).
+  // Rendering it is free (no video is generated); the result is kept as
+  // the project's Final cut, so it opens at once next time.
+  const [watch, setWatch] = useState(null); // { phase, url, progress, error }
+  const watchUrl = useRef('');
+  async function watchFull() {
+    const anyTake = scenes.some((s) => s.output_url && !s.output_is_image);
+    if (demoModeEnabled || !project || !anyTake) { playSequence(); return; }
+    const fc = project.final_cut;
+    if (fc?.play_url && !finalCutStale) { setWatch({ phase: 'ready', url: fc.play_url }); return; }
+    const isCurrent = guardRef.current.capture();
+    setWatch({ phase: 'rendering', progress: 0 });
+    try {
+      const file = await renderFinishedVideoFile(project.id, {
+        clean: false,
+        onProgress: (progress) => { if (isCurrent()) setWatch((w) => (w ? { ...w, progress } : w)); },
+      });
+      if (!isCurrent()) return;
+      if (watchUrl.current) URL.revokeObjectURL(watchUrl.current);
+      watchUrl.current = URL.createObjectURL(file.blob);
+      setWatch({ phase: 'ready', url: watchUrl.current });
+      refreshFinalCut().catch(() => {});
+    } catch (error) {
+      if (isCurrent()) setWatch({ phase: 'error', error: error.message || 'Your video could not be put together. Nothing was charged.' });
+    }
+  }
+  function closeWatch() {
+    if (watchUrl.current) { URL.revokeObjectURL(watchUrl.current); watchUrl.current = ''; }
+    setWatch(null);
   }
 
   function playSequence() {
@@ -1158,7 +1193,8 @@ function StudioWorkspace() {
       // What making it move right after will cost, for "make everything".
       let then = null;
       try {
-        const v = await quoteGeneration(payloadFor(s));
+        // Priced as it will run: from the approved picture (sung scenes sing).
+        const v = await quoteGeneration(payloadFor({ ...s, keyframe_approved: true }));
         const perform = v.engine === 'perform';
         let lip = 0;
         if (!perform && needsLipSync(s)) lip = Number((await quoteGeneration(lipSyncPayload(s))).credits_required) || 0;
@@ -1580,7 +1616,9 @@ function StudioWorkspace() {
           setToast(`Generating ${s.title}...`);
           let job;
           try {
-            job = await startGeneration({ ...payloadFor(s, { twoStep: run.step === 'fallback' }), confirmed_max_credits: part.video, idempotency_key: runKey(run, id, 'video') });
+            // The picture is approved by now (s was read before it was made): sung
+            // scenes must go to the singing model, not plain image-to-video.
+            job = await startGeneration({ ...payloadFor({ ...s, keyframe_approved: true }, { twoStep: run.step === 'fallback' }), confirmed_max_credits: part.video, idempotency_key: runKey(run, id, 'video') });
             if (job?.notices?.length) setToast(job.notices.join(' '));
           } catch (error) {
             // Already being made on another device: follow it, don't pay twice.
@@ -1938,7 +1976,7 @@ function StudioWorkspace() {
     move: { title: 'Step 3 · Make it move', body: `Your picture becomes a ${formatClock(scene?.duration_seconds || 5)} video${controls.dialogue?.trim() ? ', with the line spoken out loud' : ''}. You see the price before anything is charged.`, primary: ['Make it move', openGenerate], secondary: ['Change the picture', () => approveStill(scene.id, false)] },
     working: { title: `Making scene ${index + 1}...`, body: 'This usually takes a minute or two. You can work on other scenes while you wait.' },
     done: scenesDone === scenes.length
-      ? { title: 'Your video is ready', body: finalCutStale ? 'Some scenes changed since your last download. Watch it from start to finish, then download it again to get the new version.' : 'Every scene is made. Watch it from start to finish, then download it.', primary: ['Watch my video', playSequence], secondary: [finalCutStale ? 'Download the new version' : 'Download', openExport], extra: ['Remake this scene', () => remakePicture(scene.id)] }
+      ? { title: 'Your video is ready', body: finalCutStale ? 'Some scenes changed since your last download. Watch it from start to finish, then download it again to get the new version.' : 'Every scene is made. Watch it from start to finish, then download it.', primary: ['Watch my video', watchFull], secondary: [finalCutStale ? 'Download the new version' : 'Download', openExport], extra: ['Remake this scene', () => remakePicture(scene.id)] }
       : { title: `Scene ${index + 1} is done`, body: `${scenesDone} of ${scenes.length} scenes are made. Keep going with the next one.`, primary: nextUnmade ? ['Go to the next scene', () => selectScene(nextUnmade.id)] : null, secondary: ['Watch this scene', togglePlay], extra: ['Remake this scene', () => remakePicture(scene.id)] },
     none: { title: 'Add a scene to begin', body: 'Your video is made of short scenes.', primary: ['Add a scene', () => addScene({})] },
   }[nextStep];
@@ -2006,7 +2044,7 @@ function StudioWorkspace() {
             <Icon.ChevronDown />
           </Link>
           <button type="button" className="sx-btn sx-btn-ghost" onClick={openExport} disabled={(!hasAnyTake && !demoModeEnabled) || exportBusy} title={(!hasAnyTake && !demoModeEnabled) ? 'Make at least one scene move first, then download your video' : 'Download your finished video to this device'}><Icon.Download /> <span className="sx-hide-xs">{exportBusy ? 'Rendering...' : 'Download'}</span></button>
-          <button type="button" className="sx-btn sx-btn-ghost" onClick={playSequence} disabled={!scenes.length}><Icon.Play /> <span className="sx-hide-xs">Watch</span></button>
+          <button type="button" className="sx-btn sx-btn-ghost" onClick={watchFull} disabled={!scenes.length || watch?.phase === 'rendering'}><Icon.Play /> <span className="sx-hide-xs">Watch</span></button>
           {advanced ? (
             <button type="button" className="sx-btn sx-btn-gold" data-tour="generate" onClick={openGenerate} disabled={!scene || generating || genState === 'quoting'}>
               <Icon.Spark /> {generating ? 'Generating...' : genState === 'quoting' ? 'Pricing...' : 'Generate'}
@@ -2082,7 +2120,7 @@ function StudioWorkspace() {
                   // Music videos: the song track is the sound, as in the export.
                   // Playing the clip's own copy of the vocal too made an echo.
                   muted={songIsSound}
-                  onTimeUpdate={(e) => { const t = e.currentTarget.currentTime; setPlayhead(t); if (scene.start_ms !== null && t >= scene.duration_seconds) { e.currentTarget.pause(); advance(); } }} onEnded={advance} />
+                  onTimeUpdate={(e) => { const t = e.currentTarget.currentTime; setPlayhead(t); if (scene.start_ms !== null && t >= sceneSeconds(scene)) { e.currentTarget.pause(); advance(); } }} onEnded={advance} />
               ) : scene?.thumbnail_url ? (
                 <img key={scene.id} className={`sx-media ${playing ? 'is-kenburns' : ''}`} src={scene.thumbnail_url} alt={scene.title} referrerPolicy="no-referrer" style={{ animationDuration: `${scene.duration_seconds}s` }} />
               ) : (
@@ -2124,11 +2162,11 @@ function StudioWorkspace() {
                   )}
                 </div>}
               </div>
-              <input className="sx-scrub" type="range" min="0" max={scene?.duration_seconds || 1} step="0.05" value={Math.min(playhead, scene?.duration_seconds || 1)}
+              <input className="sx-scrub" type="range" min="0" max={sceneSeconds(scene) || 1} step="0.05" value={Math.min(playhead, sceneSeconds(scene) || 1)}
               aria-label="Scrub scene" onChange={(e) => { const t = Number(e.target.value); setPlayhead(t); if (videoRef.current && hasVideo) videoRef.current.currentTime = t; }} />
             </div>
             <div className="sx-transport">
-              <span className="sx-time">{formatClock(playhead)} / {formatClock(scene?.duration_seconds)}</span>
+              <span className="sx-time">{formatClock(playhead)} / {formatClock(sceneSeconds(scene))}</span>
               <div className="sx-transport-main">
                 <button type="button" aria-label="Previous scene" onClick={() => step(-1)}><Icon.Prev /></button>
                 <button type="button" className="sx-play" aria-label={playing ? 'Pause' : 'Play'} onClick={togglePlay}>{playing ? <Icon.Pause /> : <Icon.Play />}</button>
@@ -2551,7 +2589,7 @@ function StudioWorkspace() {
                       <b>{s.position}</b><strong>{s.title}</strong><span className="sx-tile-dur">{formatClock(s.duration_seconds)}</span>
                     </span>
                     <span className="sx-tile-audio">
-                      <Waveform peaks={scenePeaks(s)} progress={s.id === selectedId ? playhead / s.duration_seconds : -1} />
+                      <Waveform peaks={scenePeaks(s)} progress={s.id === selectedId ? playhead / (sceneSeconds(s) || 1) : -1} />
                       <span className="sx-tile-dur">{formatClock(s.duration_seconds)}</span>
                     </span>
                   </button>
@@ -2573,6 +2611,8 @@ function StudioWorkspace() {
       </section>
 
       {audioAsset && <audio ref={audioRef} src={audioAsset.preview_url} preload="auto" hidden />}
+      {/* The next scene's clip loads ahead, so playing through cuts straight to it. */}
+      {nextClip && <video key={`pre-${nextClip}`} src={nextClip} preload="auto" muted playsInline hidden aria-hidden="true" />}
 
       {/* ------------------------------------------------ content check */}
       {activeBlock && !genDialog && (
@@ -2736,6 +2776,28 @@ function StudioWorkspace() {
             <div className="sx-dialog-actions">
               <button type="button" className="sx-btn" onClick={() => { setHelpOpen(false); setTourOpen(true); }}>Replay the tour</button>
               <button type="button" className="sx-btn sx-btn-gold" autoFocus onClick={() => setHelpOpen(false)}>Got it</button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {watch && (
+        <div className="sx-backdrop" role="presentation" onClick={() => { if (watch.phase !== 'rendering') closeWatch(); }}>
+          <section className="sx-dialog sx-watch" role="dialog" aria-modal="true" aria-labelledby="sx-watch-title" onClick={(e) => e.stopPropagation()}>
+            <p className="sx-kicker">Your video</p>
+            <h2 id="sx-watch-title">{watch.phase === 'ready' ? 'Watch it from start to finish' : watch.phase === 'error' ? 'Something went wrong' : 'Editing your scenes together...'}</h2>
+            {watch.phase === 'rendering' && (
+              <>
+                <p className="sx-hint">Joining every scene on your song, smoothing each cut and matching the colour so it plays as one film. This is free and takes about a minute.</p>
+                <div className="sx-export-bar" aria-hidden="true"><span className={watch.progress ? '' : 'is-indeterminate'} style={watch.progress ? { width: `${Math.round(watch.progress * 100)}%` } : undefined} /></div>
+              </>
+            )}
+            {watch.phase === 'ready' && <video className="sx-watch-video" src={watch.url} controls autoPlay playsInline />}
+            {watch.phase === 'error' && <p className="sx-hint">{watch.error}</p>}
+            <div className="sx-dialog-actions">
+              {watch.phase !== 'rendering' && <button type="button" className="sx-btn" onClick={closeWatch}>Close</button>}
+              {watch.phase === 'ready' && <button type="button" className="sx-btn sx-btn-gold" onClick={() => { closeWatch(); openExport(); }}>Download</button>}
+              {watch.phase === 'error' && <button type="button" className="sx-btn sx-btn-ghost" onClick={() => { closeWatch(); playSequence(); }}>Play scene by scene</button>}
             </div>
           </section>
         </div>

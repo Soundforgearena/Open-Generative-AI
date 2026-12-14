@@ -747,3 +747,5 @@
 }
 .sx-asset-person { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
 .sx-asset-text .sx-link-btn { display: block; margin-top: 2px; text-align: left; }
+.sx-watch { width: min(960px, 94vw); }
+.sx-watch-video { width: 100%; max-height: 70vh; border-radius: 10px; background: #000; margin: 8px 0; }

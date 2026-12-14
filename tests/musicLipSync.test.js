@@ -101,8 +101,14 @@ test('renderer cuts song-timed clips on exact frames with no drift', () => {
   assert.equal(frames, Math.round(15.999 * 30));
   assert.ok(timing[2].padSeconds > 1.8); // 5s clip held to fill a 6.9s scene
   const graph = buildFilterGraph({ clips: timing.map((c) => ({ ...c, hasAudio: false })), size: { width: 1280, height: 720 }, silenceIndexes: { 0: 3, 1: 4, 2: 5 }, watermark: false });
-  assert.match(graph, /trim=end_frame=139/);
+  // Clip 1 has spare footage: 6 extra frames feed a dissolve that starts
+  // exactly at its song boundary (4.633 s), so nothing moves off the beat.
+  assert.match(graph, /trim=end_frame=145/);
+  assert.match(graph, /xfade=transition=fade:duration=0\.200:offset=4\.633/);
   assert.match(graph, /tpad=stop_mode=clone/);
+  const plain = buildFilterGraph({ clips: timing.map((c) => ({ ...c, hasAudio: false })), size: { width: 1280, height: 720 }, silenceIndexes: { 0: 3, 1: 4, 2: 5 }, watermark: false, editorPass: false });
+  assert.match(plain, /trim=end_frame=139/);
+  assert.doesNotMatch(plain, /xfade/);
   // Untimed takes keep their full length (unchanged behaviour).
   assert.deepEqual(planClipTiming([{ duration: 8 }], [{ duration: 5 }])[0], { duration: 5, frames: null, padSeconds: 0 });
 });
