@@ -67,3 +67,61 @@ test('the story asks for dance shots in the song world and no signs', async () =
   assert.match(SONG_CONCEPT_BRIEF, /two or three dance shots/);
   assert.match(SONG_CONCEPT_BRIEF, /no signs/);
 });
+
+test('saved runs survive a refresh and keep fixed keys per paid step', async () => {
+  const { newRun, saveRun, loadRun, clearRun, runKey } = await import('../lib/studio/saved-run.js');
+  const mem = new Map();
+  const store = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v), removeItem: (k) => mem.delete(k) };
+  const run = newRun({ projectId: 'p1', step: 'animate', ids: ['a', 'b'], parts: { a: { video: 41, lip: 0 }, b: { video: 41, lip: 9 } } });
+  saveRun(run, store);
+  const back = loadRun('p1', { store });
+  assert.deepEqual(back.ids, ['a', 'b']);
+  assert.equal(runKey(back, 'b', 'video'), runKey(run, 'b', 'video'));
+  assert.notEqual(runKey(run, 'b', 'video'), runKey(run, 'b', 'lip'));
+  back.done = ['a', 'b']; saveRun(back, store);
+  assert.equal(loadRun('p1', { store }), null, 'a finished run is dropped');
+  saveRun(run, store);
+  assert.equal(loadRun('p1', { store, now: Date.now() + 25 * 3600 * 1000 }), null, 'a day-old run is dropped');
+  clearRun('p1', store);
+});
+
+test('scene and run time estimates read naturally', async () => {
+  const { sceneProgress, runEstimate } = await import('../lib/studio/batch-progress.js');
+  const t = 1_000_000;
+  assert.match(sceneProgress({ done: 0, startedAt: t, itemStartedAt: t, estimateMs: 180_000 }, t + 60_000).label, /about 2 minutes left for this scene/);
+  assert.equal(sceneProgress({ done: 0, startedAt: t, itemStartedAt: t, estimateMs: 180_000 }, t + 179_000).label, 'almost done');
+  assert.equal(runEstimate({ step: 'animate', count: 10, lipCount: 0 }), 'about 30 minutes');
+});
+
+test('Director takeover directs each slot: close-ups, epic wides without lip sync, dance', async () => {
+  const { normalizeSongConcept, timelineSignature, TAKEOVER_BRIEF } = await import('../lib/music/song-concept.js');
+  const { timelineToScenes } = await import('../lib/music/lyrics.js');
+  const { parseShotDirection } = await import('../lib/studio/studio-model.js');
+  const timeline = [
+    { start_ms: 0, end_ms: 6000, lip_sync: true, vocalist: 'lead', lyric_text: 'Funeral vibes' },
+    { start_ms: 6000, end_ms: 12000, lip_sync: true, vocalist: 'lead', lyric_text: 'We carry on strong' },
+    { start_ms: 12000, end_ms: 18000, lip_sync: false, section: 'Hook' },
+  ];
+  const concept = normalizeSongConcept({
+    title: 't', story: 's', setting: 'a cemetery at dawn', look: '', artists: [], shots: [], slot_sig: timelineSignature(timeline),
+    slots: [
+      { index: 0, shot: 'close', location: 'a rain-soaked cemetery at dawn', camera: 'close-up, 85mm, slow push-in', prompt: 'rain on his shoulders', features: [] },
+      { index: 1, shot: 'wide', location: 'a rooftop above the city at night', camera: 'drone reveal, wide', prompt: 'the artist alone on the edge of the roof', features: [] },
+      { index: 2, shot: 'dance', location: 'beside the hearse', camera: 'low angle, slow motion', prompt: 'mourners dance in step behind the hearse', features: ['lead'] },
+    ],
+  }, cast);
+  const rows = timelineToScenes(timeline, { cast, concept });
+  assert.equal(rows[0].lip_sync, true);
+  assert.match(rows[0].prompt, /close-up, rain on his shoulders, in a rain-soaked cemetery at dawn, close-up, 85mm, slow push-in/);
+  assert.equal(rows[1].lip_sync, false, 'an epic wide is not lip-synced');
+  assert.deepEqual(rows[1].features, ['lead'], 'the singer still stars in the wide');
+  assert.match(rows[1].prompt, /^epic wide shot of the artist performing/);
+  assert.match(rows[1].title, /Wide/);
+  assert.match(rows[2].prompt, /dance/);
+  assert.match(rows[2].title, /Dance/);
+  assert.equal(parseShotDirection(rows[1].shot_direction).movement !== undefined, true);
+  // A different cut (re-timed song) ignores the old slot directions.
+  const other = timelineToScenes([{ ...timeline[0], end_ms: 7000 }, ...timeline.slice(1)], { cast, concept });
+  assert.equal(other[1].lip_sync, true);
+  assert.match(TAKEOVER_BRIEF, /at least half of the sung slots close or medium/);
+});

@@ -7,6 +7,7 @@ import {
   createSeries,
   getDirectorPricing,
   listSeries,
+  recoverDirector,
   requestSeriesEpisodePlan,
   requestSeriesPlan,
   saveSeriesEpisode,
@@ -100,6 +101,25 @@ export default function SeriesPlanner({ startFromProject = null }) {
     reload();
   }, [reload]);
 
+  // Plans that finished while the page was closed: fetched again (no new
+  // charge) and saved, so nothing paid for is ever lost.
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      const series = await recoverDirector('series-plan').catch(() => null);
+      if (live && series?.data?.series && series.context?.form) {
+        setMessage('Your series plan finished while you were away. Saving it now.');
+        await saveSeriesResult(series.data, series.context.form).catch(fail);
+      }
+      const episode = await recoverDirector('series-episode').catch(() => null);
+      if (live && episode?.data?.plan && episode.context?.episode) {
+        setMessage(`Episode ${episode.context.episode.number}'s plan finished while you were away. Saving it now.`);
+        await saveEpisodeResult(episode.data.plan, episode.context.episode, episode.context.seriesId).catch(fail);
+      }
+    })();
+    return () => { live = false; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   const paidAvailable = Number(pricing?.paid_credits_available);
   const atCost = Boolean(pricing?.at_cost);
   const selected = seriesList?.find((s) => s.id === selectedId) || null;
@@ -116,8 +136,19 @@ export default function SeriesPlanner({ startFromProject = null }) {
         `Plan a ${form.episodes}-episode ${form.style} vertical drama series, about ${form.seconds} seconds per episode, framed for ${form.aspect_ratio}.`,
         `Idea: ${form.idea.trim()}`,
       ].join('\n');
-      const result = await requestSeriesPlan(brief, fields);
+      const result = await requestSeriesPlan(brief, fields, { slot: 'series-plan', context: { form } });
       setConfirm(null);
+      await saveSeriesResult(result, form);
+    } catch (err) {
+      setConfirm(null);
+      fail(err);
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function saveSeriesResult(result, form) {
+    {
       const save = async () => {
         const saved = await createSeries(result.series, { style: form.style, aspect_ratio: form.aspect_ratio, duration: form.seconds, video_tier: form.videoTier });
         setUnsaved(null);
@@ -125,11 +156,6 @@ export default function SeriesPlanner({ startFromProject = null }) {
         await reload(saved.series_id);
       };
       await save().catch(() => setUnsaved({ label: 'series', save }));
-    } catch (err) {
-      setConfirm(null);
-      fail(err);
-    } finally {
-      setBusy('');
     }
   }
 
@@ -148,10 +174,20 @@ export default function SeriesPlanner({ startFromProject = null }) {
     setBusy(episode.project_id);
     setMessage('');
     try {
-      const plan = await requestSeriesEpisodePlan(episodeBrief(episode), episode.project_id, { video_tier: selected?.style?.video_tier });
-      if (!plan?.scenes?.length) throw new Error('The Director could not plan this episode. You were not charged.');
+      const plan = await requestSeriesEpisodePlan(episodeBrief(episode), episode.project_id, { video_tier: selected?.style?.video_tier }, { slot: 'series-episode', context: { episode, seriesId: selected.id } });
       setConfirm(null);
-      const seriesId = selected.id;
+      await saveEpisodeResult(plan, episode, selected.id);
+    } catch (err) {
+      setConfirm(null);
+      fail(err);
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function saveEpisodeResult(plan, episode, seriesId) {
+    {
+      if (!plan?.scenes?.length) throw new Error('The Director could not plan this episode. You were not charged.');
       const save = async () => {
         await saveSeriesEpisode(episode.project_id, plan);
         setUnsaved(null);
@@ -159,11 +195,6 @@ export default function SeriesPlanner({ startFromProject = null }) {
         await reload(seriesId);
       };
       await save().catch(() => setUnsaved({ label: `episode ${episode.number}`, save }));
-    } catch (err) {
-      setConfirm(null);
-      fail(err);
-    } finally {
-      setBusy('');
     }
   }
 

@@ -47,7 +47,8 @@ import {
 } from '../../../lib/director/series.js';
 import { loadSeriesForEpisode } from '../../../lib/series-store.js';
 import { canWrite } from '../../../lib/studio/access';
-import { SONG_CONCEPT_BRIEF, SONG_CONCEPT_SCHEMA, normalizeSongConcept, songConceptInput } from '../../../lib/music/song-concept.js';
+import { SONG_CONCEPT_BRIEF, SONG_CONCEPT_SCHEMA, TAKEOVER_BRIEF, normalizeSongConcept, slotList, songConceptInput, timelineSignature } from '../../../lib/music/song-concept.js';
+import { buildTimeline } from '../../../lib/music/lyrics.js';
 
 const DIRECTOR_MODEL = directorModel();
 
@@ -213,6 +214,7 @@ const LANE_BRIEF = {
     'You are planning one episode of a series. Build it like a scripted drama: a hook in the first scene that poses a question, ' +
     'rising conflict scene by scene, a turn or reveal near the end, and a final scene that ends on an unresolved cliffhanger so viewers want the next episode. ' +
     'Keep characters, wardrobe and places consistent so the series feels continuous. ' +
+    'Make it look like a big-budget series people stop scrolling for: open on a striking establishing wide, use distinct, cinematic locations with dramatic light and weather, move the camera with purpose (drone reveal, slow push-in, tracking, low-angle hero), and mix wides, mediums and close-ups with never more than two close-ups in a row. ' +
     'Characters speak: give scenes where someone talks a dialogue line, the exact words the on-screen character says aloud, ' +
     'written like a screenwriter: subtext over exposition, natural spoken rhythm, one line per shot that fits its duration (about two and a half words per second, never more than 25 words). ' +
     'The prompt must show that character on screen, facing the camera or in profile, mouth visible. Leave dialogue empty for silent, visual beats. ' +
@@ -320,25 +322,28 @@ async function songProject(user, projectId) {
  * Writes a music video's story from its lyrics, with the creator's artists as
  * the main characters, and saves it on the project for the scene build.
  */
-async function writeSongConcept(project, body) {
+async function writeSongConcept(project, body, { takeover = false } = {}) {
   const music = project.director_plan?.music || {};
   const cast = music.cast || [];
   const vi = project.visual_identity || {};
+  // Takeover directs every slot of the cut the build will make.
+  const timeline = takeover && music.lines?.length ? buildTimeline(music.lines, music.duration_ms, { cast }) : [];
   const model = await callDirectorModel({
-    kind: 'song_concept',
-    system: `${DIRECTOR_PERSONA} ${SONG_CONCEPT_BRIEF} Return JSON with title, story, setting, look, artists and shots.`,
+    kind: takeover ? 'song_takeover' : 'song_concept',
+    system: `${DIRECTOR_PERSONA} ${SONG_CONCEPT_BRIEF} ${takeover ? TAKEOVER_BRIEF : 'Return an empty slots list.'} Return JSON with title, story, setting, look, artists, slots and shots.`,
     user: songConceptInput({
       lyrics: project.director_plan?.lyrics || '',
       cast,
       title: project.title,
       style: [vi.style, vi.style_notes].filter(Boolean).join(', '),
       notes: typeof body.prompt === 'string' ? body.prompt : '',
+      slots: timeline.length ? slotList(timeline) : '',
     }),
     schemaName: 'cinexvideo_song_concept',
     schema: SONG_CONCEPT_SCHEMA,
   });
   if (!model) return { response: safeError('Director service is temporarily unavailable.', 502) };
-  const concept = normalizeSongConcept(model.data, cast);
+  const concept = normalizeSongConcept({ ...model.data, slot_sig: timeline.length ? timelineSignature(timeline) : '' }, cast);
   if (!concept) return { response: safeError('Director service is temporarily unavailable.', 502) };
   // Re-read so a timing or cast save made meanwhile is not lost.
   const fresh = await selectOne('projects', { id: `eq.${project.id}` }, 'id,director_plan');
@@ -369,6 +374,7 @@ export async function GET(request) {
     series: price('series'),
     series_episode: price('series_episode'),
     song_concept: price('song_concept'),
+    song_takeover: price('song_takeover'),
     paid_credits_available: paidAvailable,
     at_cost: atCost,
     policy: DIRECTOR_PRICING_POLICY,
@@ -428,7 +434,9 @@ export async function POST(request) {
       const project = await songProject(user, body.project_id);
       if (!project) return safeError('Project not found.', 404);
       if (!String(project.director_plan?.lyrics || '').trim()) return safeError('Add your lyrics first.', 409);
-      return await once(() => charge('song_concept', idempotencyKey, () => writeSongConcept(project, body)));
+      const takeover = body.takeover === true;
+      if (takeover && !project.director_plan?.music?.lines?.length) return safeError('Time your lyrics first.', 409);
+      return await once(() => charge(takeover ? 'song_takeover' : 'song_concept', idempotencyKey, () => writeSongConcept(project, body, { takeover })));
     }
     if (typeof body.prompt !== 'string' || !body.prompt.trim()) return safeError('Please enter a creative idea.');
     if (body.mode === 'series') return await once(() => charge('series', idempotencyKey, () => planSeries(body)));

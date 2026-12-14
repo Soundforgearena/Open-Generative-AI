@@ -8,7 +8,8 @@ import StudioDirector from './StudioDirector';
 import FacesPanel, { isFace } from './FacesPanel';
 import { runSummary } from '@/lib/studio/run-summary';
 import SongSync from './SongSync';
-import { LIP_SYNC_ESTIMATE_MS, STILL_ESTIMATE_MS, VIDEO_ESTIMATE_MS, batchProgress } from '@/lib/studio/batch-progress';
+import { LIP_SYNC_ESTIMATE_MS, STILL_ESTIMATE_MS, VIDEO_ESTIMATE_MS, batchProgress, runEstimate, sceneProgress } from '@/lib/studio/batch-progress';
+import { clearRun, loadRun, newRun, runKey, saveRun } from '@/lib/studio/saved-run';
 import StudioTour, { SHORTCUTS, TOUR_KEY } from './StudioTour';
 import { demoModeEnabled } from '@/lib/demo-mode';
 import {
@@ -676,10 +677,21 @@ function StudioWorkspace() {
     writeUiState(project.id, { selectedId, tab, listMode, zoom });
   }, [loadState, project?.id, selectedId, tab, listMode, zoom]);
 
+  // A "make all" run that was interrupted by a refresh or a closed tab
+  // carries on by itself, inside the total the creator already approved.
+  const runResumed = useRef('');
+  useEffect(() => {
+    if (loadState !== 'ready' || demoModeEnabled || !project?.id || runResumed.current === project.id) return;
+    runResumed.current = project.id;
+    const saved = loadRun(project.id);
+    if (saved) runBatch(saved, { resumed: true });
+  }, [loadState, project?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Pick up generations that were still running when the page was refreshed.
   useEffect(() => {
     if (loadState !== 'ready' || demoModeEnabled || !resumeJobs.length || !project?.id) return undefined;
-    const jobs = resumeJobs.filter((job) => !resumed.current.has(job.request_id));
+    const inRun = new Set(loadRun(project.id)?.ids || []);
+    const jobs = resumeJobs.filter((job) => !resumed.current.has(job.request_id) && !inRun.has(job.scene_id));
     if (!jobs.length) return undefined;
     jobs.forEach((job) => resumed.current.add(job.request_id));
     let cancelled = false;
@@ -687,7 +699,9 @@ function StudioWorkspace() {
     const ids = jobs.map((job) => job.scene_id);
     setScenes((cur) => cur.map((x) => (ids.includes(x.id) ? { ...x, status: 'generating' } : x)));
     setGenState('running');
-    setGenStartedAt(Date.parse(jobs[0].started_at) || Date.now());
+    const startedAt = Date.parse(jobs[0].started_at) || Date.now();
+    setGenStartedAt(startedAt);
+    setRunProgress({ kind: 'video', total: jobs.length, done: 0, startedAt, itemStartedAt: startedAt, estimateMs: VIDEO_ESTIMATE_MS, title: 'Picking up after a refresh', resumed: true });
     setToast(`Picking up ${jobs.length} generation${jobs.length > 1 ? 's' : ''} still in progress...`);
     (async () => {
       let lastDone = '';
@@ -711,6 +725,7 @@ function StudioWorkspace() {
       if (lastDone) { setSelectedId(lastDone); setCelebrate(lastDone); }
       setToast(failed ? 'Some generations did not finish. Credits for failed scenes were returned.' : 'Generation complete. New takes are ready to review.');
       setGenState('idle');
+      setRunProgress(null);
     })();
     return () => { cancelled = true; };
   }, [loadState, resumeJobs, project?.id, applyProject]);
@@ -1137,8 +1152,8 @@ function StudioWorkspace() {
     setToast(b.target === 'photo' ? 'Choose a different photo for this person in Faces, then make the still again.' : 'Change the description for this scene, then make the picture again.');
   }
 
-  async function runStill(s, maxCredits) {
-    const r = await startGeneration({ ...stillPayload(s), confirmed_max_credits: maxCredits });
+  async function runStill(s, maxCredits, { idempotencyKey } = {}) {
+    const r = await startGeneration({ ...stillPayload(s), confirmed_max_credits: maxCredits, ...(idempotencyKey ? { idempotency_key: idempotencyKey } : {}) });
     if (r?.keyframe_url) {
       // The server may have swapped a real actor for an original character;
       // the scene keeps the new description so its video matches.
@@ -1176,8 +1191,8 @@ function StudioWorkspace() {
     if (await approveStill(id, false)) setOpenAfter({ id, approved: false });
   }
 
-  async function runLipSync(s, sourceVersionId, maxCredits) {
-    const job = await startGeneration({ ...lipSyncPayload(s, sourceVersionId), confirmed_max_credits: maxCredits });
+  async function runLipSync(s, sourceVersionId, maxCredits, { idempotencyKey } = {}) {
+    const job = await startGeneration({ ...lipSyncPayload(s, sourceVersionId), confirmed_max_credits: maxCredits, ...(idempotencyKey ? { idempotency_key: idempotencyKey } : {}) });
     return waitForJob(job.request_id);
   }
 
@@ -1347,10 +1362,31 @@ function StudioWorkspace() {
       }, 4200);
       return;
     }
-    genLock.current = true;
-    const isCurrent = guardRef.current.capture();
     const dialog = genDialog;
     setGenDialog(null);
+    // The run is saved on this device before anything is spent, so a refresh
+    // or a closed tab picks it up where it stopped (see resumeRun).
+    const run = newRun({
+      projectId: project.id,
+      step: dialog.step,
+      ids: targets.map((t) => t.id),
+      parts: Object.fromEntries(targets.map((t) => [t.id, dialog.step === 'still'
+        ? { still: dialog.parts?.[t.id]?.still ?? dialog.byScene[t.id] }
+        : dialog.parts?.[t.id] || { video: dialog.byScene[t.id], lip: 0 }])),
+    });
+    saveRun(run);
+    await runBatch(run);
+  }
+
+  /**
+   * Works through a saved run one scene at a time. Every paid call reuses the
+   * run's own idempotency key for that scene, so resuming after a refresh
+   * returns the job already started instead of paying twice.
+   */
+  async function runBatch(run, { resumed = false } = {}) {
+    if (genLock.current) return;
+    genLock.current = true;
+    const isCurrent = guardRef.current.capture();
     setGenState('running');
     setGenStartedAt(Date.now());
     let failed = 0;
@@ -1359,33 +1395,51 @@ function StudioWorkspace() {
     let lastDone = '';
     const doneIds = [];
     const busy = [];
-    const progressStart = Date.now();
-    const track = (done, s, estimateMs) => setRunProgress({ kind: dialog.step === 'still' ? 'still' : 'video', total: targets.length, done, startedAt: progressStart, itemStartedAt: Date.now(), estimateMs, title: s?.title || '' });
-    if (dialog.step === 'still') {
+    const still = run.step === 'still';
+    const list = () => run.ids.filter((id) => !run.done.includes(id));
+    const track = (s, estimateMs) => setRunProgress({ kind: still ? 'still' : 'video', total: run.ids.length, done: run.done.length, startedAt: run.progressStartedAt || Date.parse(run.startedAt), itemStartedAt: Date.now(), estimateMs, title: s?.title || '', resumed });
+    const finishItem = (id) => { run.done = [...run.done, id]; run.current = null; saveRun(run); };
+    if (!run.progressStartedAt) run.progressStartedAt = Date.now();
+    if (resumed) setToast(`Picking up where you left off: ${run.done.length} of ${run.ids.length} done.`);
+    if (still) {
       try {
-        for (const [n, s] of targets.entries()) {
-          track(n, s, STILL_ESTIMATE_MS);
+        for (const id of list()) {
+          const s = scenesRef.current.find((x) => x.id === id);
+          if (!s) { finishItem(id); continue; }
+          track(s, STILL_ESTIMATE_MS);
+          run.current = { id, at: run.current?.id === id ? run.current.at : new Date().toISOString() };
+          saveRun(run);
           setScenes((cur) => cur.map((x) => (x.id === s.id ? { ...x, status: 'generating' } : x)));
           setToast(`Making the still for ${s.title}...`);
           try {
-            await runStill(s, dialog.parts?.[s.id]?.still ?? dialog.byScene[s.id]);
+            await runStill(s, run.parts[id]?.still, { idempotencyKey: runKey(run, id, 'still') });
             made += 1; lastDone = s.id;
           } catch (error) {
-            failed += 1;
             setScenes((cur) => cur.map((x) => (x.id === s.id ? { ...x, status: 'draft' } : x)));
-            if (error.data?.blocked) { failed -= 1; blocked += 1; addBlock(s, error.data); continue; }
-            if (error.status === 402) throw error;
-            if (targets.length === 1) throw error;
+            // Already made before the refresh: count it as done.
+            if (error.status === 409 && /already made/i.test(error.message || '')) { made += 1; lastDone = s.id; }
+            else if (error.data?.blocked) { blocked += 1; addBlock(s, error.data); }
+            else {
+              failed += 1;
+              if (error.status === 402) throw error;
+              if (run.ids.length === 1) throw error;
+            }
           }
           if (!isCurrent()) return;
+          finishItem(id);
         }
-        const account = await getAccount();
+        clearRun(run.projectId);
+        const [fresh, account] = await Promise.all([getProject(run.projectId), getAccount()]);
         if (!isCurrent()) return;
+        if (resumed) applyProject(fresh);
         setCredits(Number(account.credits ?? 0));
         if (lastDone) setSelectedId(lastDone);
         setToast(runSummary({ kind: 'still', made, blocked, failed }));
       } catch (error) {
-        if (isCurrent()) setToast(error.status === 402 ? 'Not enough credits. Open Account and billing to add more.' : error.message || 'The still could not be made.');
+        if (isCurrent()) {
+          clearRun(run.projectId);
+          setToast(error.status === 402 ? 'Not enough credits. Open Account and billing to add more.' : error.message || 'The still could not be made.');
+        }
       } finally {
         genLock.current = false;
         if (isCurrent()) { setGenState('idle'); setRunProgress(null); }
@@ -1393,37 +1447,53 @@ function StudioWorkspace() {
       return;
     }
     try {
-      for (const [n, s] of targets.entries()) {
-        const part = dialog.parts?.[s.id] || { video: dialog.byScene[s.id], lip: 0 };
-        track(n, s, VIDEO_ESTIMATE_MS + (part.lip > 0 ? LIP_SYNC_ESTIMATE_MS : 0));
+      for (const id of list()) {
+        const s = scenesRef.current.find((x) => x.id === id);
+        if (!s) { finishItem(id); continue; }
+        const part = run.parts[id] || { video: 0, lip: 0 };
+        track(s, VIDEO_ESTIMATE_MS + (part.lip > 0 ? LIP_SYNC_ESTIMATE_MS : 0));
+        const phase = run.current?.id === id ? run.current.phase : 'video';
+        run.current = { id, phase, at: run.current?.id === id ? run.current.at : new Date().toISOString(), scene_version: run.current?.id === id ? run.current.scene_version : null };
+        saveRun(run);
         setScenes((cur) => cur.map((x) => (x.id === s.id ? { ...x, status: 'generating' } : x)));
-        setToast(`Generating ${s.title}...`);
-        let job;
-        try {
-          job = await startGeneration({ ...payloadFor(s, { twoStep: dialog.step === 'fallback' }), confirmed_max_credits: part.video });
-          if (job?.notices?.length) setToast(job.notices.join(' '));
-        } catch (error) {
-          if (!error.data?.blocked) throw error;
-          blocked += 1; addBlock(s, error.data);
-          setScenes((cur) => cur.map((x) => (x.id === s.id ? { ...x, status: 'draft' } : x)));
-          continue;
+        let result = { status: 'completed' };
+        if (phase === 'video') {
+          setToast(`Generating ${s.title}...`);
+          let job;
+          try {
+            job = await startGeneration({ ...payloadFor(s, { twoStep: run.step === 'fallback' }), confirmed_max_credits: part.video, idempotency_key: runKey(run, id, 'video') });
+            if (job?.notices?.length) setToast(job.notices.join(' '));
+          } catch (error) {
+            if (!error.data?.blocked) throw error;
+            blocked += 1; addBlock(s, error.data);
+            setScenes((cur) => cur.map((x) => (x.id === s.id ? { ...x, status: 'draft' } : x)));
+            finishItem(id);
+            continue;
+          }
+          run.current = { ...run.current, request_id: job.request_id, scene_version: job.scene_version };
+          saveRun(run);
+          result = await waitForJob(job.request_id);
+          if (!isCurrent()) return;
+          if (result.status === 'completed' && part.lip > 0) { run.current = { ...run.current, phase: 'lip' }; saveRun(run); }
         }
-        let result = await waitForJob(job.request_id);
-        if (!isCurrent()) return;
         // Sung scenes: lip sync the new take to its exact slice of the song.
         if (result.status === 'completed' && part.lip > 0) {
           setToast(`Lip syncing ${s.title} to the vocal...`);
-          const fresh = await getProject(project.id);
+          const fresh = await getProject(run.projectId);
           const raw = (fresh.scenes || []).find((x) => x.id === s.id);
-          const source = (raw?.versions || []).find((v) => Number(v.version) === Number(job.scene_version) && v.status === 'completed' && v.output_url);
-          result = source ? await runLipSync(s, source.id, part.lip) : { status: 'failed' };
+          const versions = (raw?.versions || []).filter((v) => v.status === 'completed' && v.output_url);
+          const source = versions.find((v) => Number(v.version) === Number(run.current?.scene_version) && v.kind !== 'lip_sync')
+            || (run.current?.scene_version ? null : versions.find((v) => v.kind !== 'lip_sync' && Date.parse(v.created_at || 0) >= Date.parse(run.current?.at || 0)));
+          result = source ? await runLipSync(s, source.id, part.lip, { idempotencyKey: runKey(run, id, 'lip') }) : { status: 'failed' };
           if (!isCurrent()) return;
         }
-        if (result.busy && dialog.step !== 'fallback') busy.push(s);
+        if (result.busy && run.step !== 'fallback') busy.push(s);
         else if (result.status !== 'completed') { if (result.blocked) { blocked += 1; addBlock(s, result); } else failed += 1; }
         else { lastDone = s.id; made += 1; doneIds.push(s.id); }
+        finishItem(id);
       }
-      const [madeProject, account] = await Promise.all([getProject(project.id), getAccount()]);
+      clearRun(run.projectId);
+      const [madeProject, account] = await Promise.all([getProject(run.projectId), getAccount()]);
       const fresh = await adoptNewTakes(doneIds, madeProject);
       if (!isCurrent()) return;
       applyProject(fresh);
@@ -1433,9 +1503,10 @@ function StudioWorkspace() {
       setToast(runSummary({ kind: 'take', made, blocked, failed }));
     } catch (error) {
       if (!isCurrent()) return;
+      clearRun(run.projectId);
       setToast(error.status === 402 ? 'Not enough credits. Open Account and billing to add more.' : error.message || 'Generation could not be started.');
       try {
-        const fresh = await getProject(project.id);
+        const fresh = await getProject(run.projectId);
         if (isCurrent()) applyProject(fresh);
       } catch { /* keep local state */ }
     } finally {
@@ -1740,7 +1811,7 @@ function StudioWorkspace() {
           <div className="sx-batch" role="status" aria-live="polite">
             <div className="sx-batch-text">
               <strong>{runProgress.kind === 'still' ? 'Making pictures' : 'Making it move'} · {Math.min(runProgress.done + 1, runProgress.total)} of {runProgress.total} · {bp.percent}%</strong>
-              <span>{runProgress.title} · {bp.label} left · keep this tab open</span>
+              <span>{runProgress.title} · {bp.label} left for everything{runProgress.resumed ? ' · picked up after a refresh' : ''} · closing the page pauses it until you come back</span>
             </div>
             <div className="sx-batch-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={bp.percent}><i style={{ width: `${bp.percent}%` }} /></div>
           </div>
@@ -1882,7 +1953,7 @@ function StudioWorkspace() {
                 <div className="sx-rendering" role="status" aria-live="polite">
                   <span className="sx-render-ring" aria-hidden="true" />
                   <strong>Making scene {scene.position}</strong>
-                  <span>{scene.title} · {formatClock(genStartedAt ? (now - genStartedAt) / 1000 : 0)} elapsed</span>
+                  <span>{scene.title} · {formatClock(genStartedAt ? (now - genStartedAt) / 1000 : 0)} elapsed{runProgress ? ` · ${sceneProgress(runProgress, now).label}` : ''}</span>
                   <small>You can keep working on other scenes while you wait.</small>
                 </div>
               )}
@@ -2410,6 +2481,9 @@ function StudioWorkspace() {
               </button>
             </div>
             <dl className="sx-dl">
+              <div><dt>Time to make</dt><dd>{genDialog.scope === 'all'
+                ? `${runEstimate({ step: genDialog.step, count: genDialog.all.ids.length, lipCount: genDialog.all.ids.filter((id) => genDialog.parts?.[id]?.lip > 0).length })} for all ${genDialog.all.ids.length}`
+                : runEstimate({ step: genDialog.step, count: 1, lipCount: genDialog.parts?.[scene?.id]?.lip > 0 ? 1 : 0 })} · you can leave the page; it picks up when you return</dd></div>
               <div><dt>{advanced ? 'Maximum debit' : 'Most this can cost'}</dt><dd>{genDialog.scope === 'all' ? genDialog.all.total : genDialog.total} credits{atCost ? ' (at cost)' : ''}</dd></div>
               <div><dt>Your balance</dt><dd>{credits ?? '—'} credits</dd></div>
               {genDialog.step !== 'still' && <div><dt>Video quality</dt><dd>{TIER_LABEL[vi.video_tier] || 'Standard'}{advanced && videoOption?.label ? ` · ${videoOption.label}` : ''}</dd></div>}
