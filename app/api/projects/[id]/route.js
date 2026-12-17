@@ -9,6 +9,7 @@ import {
 import { canRead, canWrite } from '../../../../lib/studio/access';
 import { resolveMedia } from '../../../../lib/storage/media.js';
 import { finalCutView } from '../../../../lib/storage/final-cut.js';
+import { cleanVideoTier } from '../../../../lib/generation/video-tiers.js';
 import { lockState } from '../../../../lib/exports/lock-state.js';
 
 const BUCKET = 'cinexvideo-references';
@@ -114,6 +115,8 @@ export async function PATCH(request, { params }) {
     if (typeof vi.sign_text === 'string') next.sign_text = vi.sign_text.replace(/[\u0000-\u001f<>]/g, '').slice(0, 120);
     // Character continuity for made-up characters (on unless set to false).
     if (typeof vi.match_characters === 'boolean') next.match_characters = vi.match_characters;
+    // Video quality can be changed at any time; it applies to takes made after.
+    if (typeof vi.video_tier === 'string') next.video_tier = cleanVideoTier(vi.video_tier);
     if (Array.isArray(vi.style_tags)) next.style_tags = vi.style_tags.map((t) => String(t).slice(0, 32)).slice(0, 12);
     patch.visual_identity = next;
   }

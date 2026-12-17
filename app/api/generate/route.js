@@ -33,7 +33,7 @@ import { BEAT_DANCE_MODEL, beatAspect, beatDanceFor, beatDancePrompt } from '../
 import { sliceForBeatDance } from '../../../lib/music/beat-slice.js';
 import { danceStyleFor } from '../../../lib/music/dance-style.js';
 import { dialoguePrompt, parseShotDirection, sceneDialogue } from '../../../lib/studio/studio-model.js';
-import { clipSeconds, isTierVideoModel, projectVideoTier, tierVideoPayload, videoModelForTier } from '../../../lib/generation/video-tiers.js';
+import { BEST_DANCE_MODEL, BEST_VIDEO_MODEL, clipSeconds, isTierVideoModel, projectVideoTier, resolutionFor, tierVideoPayload, videoModelForTake, videoModelForTier } from '../../../lib/generation/video-tiers.js';
 import { performWords } from '../../../lib/director/emotion.js';
 import { MOTION_MAX_MS, MOTION_MIN_MS, MOTION_MODEL, motionPrompt, sceneMotion, trimMotionClip } from '../../../lib/music/motion.js';
 import { swapNotice, swapRealPeople } from '../../../lib/moderation/likeness-swap.js';
@@ -283,7 +283,8 @@ export async function POST(request) {
         if (!song) return safeError('Upload your song first.', 409);
         const plan = beatDanceFor(sc, parseShotDirection(sc.shot_direction).dance, 'music_video');
         beat = { scene: sc, song, ...plan };
-        model = BEAT_DANCE_MODEL;
+        // Best tier: the top Seedance reference model in Full HD.
+        model = projectVideoTier(project) === 'best' ? BEST_DANCE_MODEL : BEAT_DANCE_MODEL;
       } else if (!twoStep && sc.lip_sync && sc.start_ms !== null && windowMs >= PERFORM_MIN_MS && windowMs <= PERFORM_MAX_MS) {
         const song = await projectSong(sc.project_id);
         if (!song) return safeError('Upload your song first.', 409);
@@ -299,6 +300,11 @@ export async function POST(request) {
     // made with sound. Read from the stored scene, so price and payload match.
     const plainStillTake = (fromStill || likeness) && !perform && !motion && !beat && !lipSync;
     const speechScene = fromStill || likeness?.scene || null;
+    // Best tier: a take with a spoken line goes to the Premium model, which
+    // makes the voice in the same pass (the Best model has no sound switch).
+    if (plainStillTake && model === BEST_VIDEO_MODEL && speechScene && !speechScene.lip_sync && spokenLinePrompt(speechScene)) {
+      model = videoModelForTake('best', { speaks: true });
+    }
     const spoken = plainStillTake && speaksDialogue(model) && speechScene && !speechScene.lip_sync
       ? spokenLinePrompt(speechScene)
       : '';
@@ -318,7 +324,8 @@ export async function POST(request) {
       // Tier video models make 4-12 s clips here; price exactly what is sent.
       : isTierVideoModel(model) ? clipSeconds(requestedSeconds)
       : requestedSeconds;
-    const resolution = input.resolution ?? requestedResolution;
+    // Full-HD-only models are priced and made at 1080p whatever was asked.
+    const resolution = resolutionFor(model, input.resolution ?? requestedResolution);
     let referenceCount;
     try {
       referenceCount = referenceCountFor(input);
@@ -670,7 +677,17 @@ export async function POST(request) {
           shotDirection: likeness.scene.shot_direction,
         });
       }
-      const canonicalInput = beat ? {
+      const canonicalInput = beat && model === BEST_DANCE_MODEL ? {
+        // Best tier dance: same direction, Seedance 2.5 field names, Full HD.
+        prompt: beatDancePrompt({ scenePrompt: String(input.prompt || beat.scene.prompt || ''), bpm: beatSlice.bpm, style: danceStyle }),
+        images_list: [firstFrame],
+        audios_list: [beatSlice.url],
+        aspect_ratio: beatAspect(input.aspect_ratio),
+        duration: beat.seconds,
+        resolution: '1080p',
+        omni_reference_task_type: 'reference',
+        seed: -1,
+      } : beat ? {
         // The Studio's prompt carries the visual style (location, look) and camera.
         prompt: beatDancePrompt({ scenePrompt: String(input.prompt || beat.scene.prompt || ''), bpm: beatSlice.bpm, style: danceStyle }),
         images_list: [firstFrame],

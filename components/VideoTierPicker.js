@@ -47,4 +47,5 @@ const FALLBACK = [
   { id: 'budget', label: 'Budget', blurb: 'Simple, steady motion at the lowest price, good for drafts and quiet shots.' },
   { id: 'standard', label: 'Standard', blurb: 'Natural acting with clear, lip-synced dialogue and room sound, right for most dramas.' },
   { id: 'premium', label: 'Premium', blurb: 'The richest motion, light and voices, for hero shots, trailers and finales.' },
+  { id: 'best', label: 'Best', blurb: 'Top-ranked video model in Full HD for every shot and dance, for a release-ready film.' },
 ];
