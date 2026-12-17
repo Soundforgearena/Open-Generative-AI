@@ -67,7 +67,7 @@ import { demoStudioData } from '@/lib/studio/demo-studio';
 import { EMOTIONS, EMOTION_KEYS, cameraFor } from '@/lib/director/emotion';
 import { createStaleGuard } from '@/lib/studio/async-guard';
 
-const TIER_LABEL = { budget: 'Budget', standard: 'Standard', premium: 'Premium' };
+const TIER_LABEL = { budget: 'Budget', standard: 'Standard', premium: 'Premium', best: 'Best' };
 const LANE_LABEL = { music_video: 'Music Video', episode: 'Episode', short_film: 'Short Film', film: 'Short Film' };
 function FinalCutCard({ finalCut, justSaved = false }) {
   if (!finalCut) {

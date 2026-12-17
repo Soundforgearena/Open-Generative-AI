@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { VIDEO_TIERS, DEFAULT_VIDEO_TIER, cleanVideoTier, projectVideoTier, tierVideoPayload, videoModelForTier, STANDARD_VIDEO_MODEL, PREMIUM_VIDEO_MODEL, BUDGET_VIDEO_MODEL } from '../lib/generation/video-tiers.js';
+import { VIDEO_TIERS, DEFAULT_VIDEO_TIER, cleanVideoTier, projectVideoTier, tierVideoPayload, videoModelForTier, videoModelForTake, resolutionFor, STANDARD_VIDEO_MODEL, PREMIUM_VIDEO_MODEL, BUDGET_VIDEO_MODEL, BEST_VIDEO_MODEL, BEST_DANCE_MODEL } from '../lib/generation/video-tiers.js';
 import { providerCostCents, speaksDialogue } from '../lib/billing/provider-pricing.js';
 import { FAILOVER_CHAINS, remainingFallbacks } from '../lib/generation/failover.js';
 
-test('three tiers, Standard by default', () => {
-  assert.deepEqual(VIDEO_TIERS.map((t) => t.id), ['budget', 'standard', 'premium']);
+test('four tiers, Standard by default', () => {
+  assert.deepEqual(VIDEO_TIERS.map((t) => t.id), ['budget', 'standard', 'premium', 'best']);
   assert.equal(DEFAULT_VIDEO_TIER, 'standard');
   assert.equal(cleanVideoTier('nonsense'), 'standard');
   assert.equal(projectVideoTier({ visual_identity: { video_tier: 'premium' } }), 'premium');
@@ -21,7 +21,10 @@ test('per-5 s 720p provider costs match the comparison shown to the owner', () =
   assert.equal(cost(BUDGET_VIDEO_MODEL, true), 26);
   assert.equal(cost(STANDARD_VIDEO_MODEL, true), 35);
   assert.equal(cost(PREMIUM_VIDEO_MODEL, true), 70);
-  for (const t of VIDEO_TIERS) assert.equal(speaksDialogue(t.model), true);
+  for (const t of VIDEO_TIERS) assert.equal(speaksDialogue(videoModelForTake(t.id, { speaks: true })), true);
+  // Best: $0.85/s, always 1080p (a 720p ask is still priced at 1080p).
+  assert.equal(providerCostCents({ model: BEST_VIDEO_MODEL, operation: 'video', durationSeconds: 5, resolution: resolutionFor(BEST_VIDEO_MODEL, '720p') }), 425);
+  assert.equal(providerCostCents({ model: BEST_DANCE_MODEL, operation: 'video', durationSeconds: 8, resolution: resolutionFor(BEST_DANCE_MODEL, '720p') }), 680);
 });
 
 test('each tier model gets its own payload shape, with the line last', () => {
@@ -74,4 +77,35 @@ test('the routes use the project tier end to end', async () => {
   const migration = await readFile(new URL('../supabase/migrations/20261212180000_video_quality_tiers.sql', import.meta.url), 'utf8');
   assert.match(migration, /gemini-omni-flash-1-2-image-to-video/);
   assert.match(migration, /grok-imagine-video-1-5-image-to-video/);
+});
+
+test('Best tier: Full HD Seedance 2.5 payload, spoken takes on Premium, cheaper failover', () => {
+  assert.equal(videoModelForTier('best'), BEST_VIDEO_MODEL);
+  assert.equal(videoModelForTake('best', { speaks: true }), PREMIUM_VIDEO_MODEL);
+  assert.equal(videoModelForTake('best'), BEST_VIDEO_MODEL);
+  assert.equal(videoModelForTake('standard', { speaks: true }), STANDARD_VIDEO_MODEL);
+  assert.equal(resolutionFor(STANDARD_VIDEO_MODEL, '720p'), '720p');
+  const p = tierVideoPayload(BEST_VIDEO_MODEL, { prompt: 'p', image: 'https://cdn/x.png', duration: 7, resolution: '720p', aspectRatio: '9:16' });
+  assert.deepEqual(Object.keys(p).sort(), ['aspect_ratio', 'duration', 'image_url', 'prompt', 'resolution', 'seed']);
+  assert.equal(p.resolution, '1080p');
+  assert.equal(p.duration, 7);
+  const rate = (m) => providerCostCents({ model: m, operation: 'video', durationSeconds: 5, resolution: '1080p' });
+  for (const option of FAILOVER_CHAINS[BEST_VIDEO_MODEL]) assert.ok(rate(option.model) <= rate(BEST_VIDEO_MODEL));
+  const back = FAILOVER_CHAINS[BEST_DANCE_MODEL][0].build({ prompt: 'p', images_list: ['still'], audios_list: ['a'], duration: 20, aspect_ratio: '16:9' });
+  assert.deepEqual(back.audio_files, ['a']);
+  assert.equal(back.duration, 15);
+});
+
+test('Best tier is wired through the routes, stills and the migration', async () => {
+  const gen = await readFile(new URL('../app/api/generate/route.js', import.meta.url), 'utf8');
+  assert.match(gen, /projectVideoTier\(project\) === 'best' \? BEST_DANCE_MODEL : BEAT_DANCE_MODEL/);
+  assert.match(gen, /const resolution = resolutionFor\(model, /);
+  assert.match(gen, /audios_list: \[beatSlice\.url\]/);
+  const patch = await readFile(new URL('../app/api/projects/[id]/route.js', import.meta.url), 'utf8');
+  assert.match(patch, /next\.video_tier = cleanVideoTier\(vi\.video_tier\)/);
+  const still = await readFile(new URL('../lib/generation/still-job.js', import.meta.url), 'utf8');
+  assert.match(still, /const res = best \? '1080p'/);
+  const sql = await readFile(new URL('../supabase/migrations/20261217210000_best_video_tier.sql', import.meta.url), 'utf8');
+  assert.match(sql, /'seedance-2\.5-image-to-video', 'Best video', 340::numeric, 12/);
+  assert.match(sql, /'seedance-2\.5-omni-reference', 'Best dance shot', 340::numeric, 15/);
 });

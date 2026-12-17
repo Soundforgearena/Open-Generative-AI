@@ -288,7 +288,7 @@ export default function DemoProjectBuilder({ sourceType = 'idea', template, onCr
             {planned.estimate ? (
               <span>
                 Making all of them costs about {planned.estimate.total_credits} credits (${planned.estimate.usd.toFixed(2)}):
-                {' '}{planned.estimate.still_credits} for the stills you approve first, then {planned.estimate.video_credits} to animate them at 720p in {({ budget: 'Budget', standard: 'Standard', premium: 'Premium' })[planned.estimate.video_tier] || 'Standard'} quality{planned.estimate.speaking_scenes ? `, including sound for the ${planned.estimate.speaking_scenes} scene${planned.estimate.speaking_scenes === 1 ? '' : 's'} where characters speak` : ''}.
+                {' '}{planned.estimate.still_credits} for the stills you approve first, then {planned.estimate.video_credits} to animate them at {planned.estimate.video_tier === 'best' ? '1080p' : '720p'} in {({ budget: 'Budget', standard: 'Standard', premium: 'Premium', best: 'Best' })[planned.estimate.video_tier] || 'Standard'} quality{planned.estimate.speaking_scenes ? `, including sound for the ${planned.estimate.speaking_scenes} scene${planned.estimate.speaking_scenes === 1 ? '' : 's'} where characters speak` : ''}.
                 Nothing is charged until you confirm each step in the Studio. For a series, expect about this much per episode.
               </span>
             ) : (

@@ -10,12 +10,21 @@ import {
   buildScenesFromSong,
   getDirectorPricing,
   getMusicSync,
+  getVideoTiers,
   saveLyrics,
   saveLyricTiming,
   saveSongConcept,
   timeLyrics,
+  updateProject,
   writeSongConcept,
 } from '@/lib/cinexvideo-client';
+
+const TIER_FALLBACK = [
+  { id: 'budget', label: 'Budget' },
+  { id: 'standard', label: 'Standard' },
+  { id: 'premium', label: 'Premium' },
+  { id: 'best', label: 'Best' },
+];
 
 function clock(ms) {
   const t = Math.max(0, Number(ms) || 0) / 1000;
@@ -60,7 +69,12 @@ export default function SongSync({ project, audioAsset, demo = false, onRefresh,
   const [confirmTime, setConfirmTime] = useState(false);
   const [confirmBuild, setConfirmBuild] = useState(false);
   const [resolution, setResolution] = useState('1080p');
-  const [brollResolution, setBrollResolution] = useState('720p');
+  // Full HD by default: 720p b-roll looked soft next to the sung shots.
+  const [brollResolution, setBrollResolution] = useState('1080p');
+  // Video quality for this project (changeable any time; applies to new takes).
+  const [tiers, setTiers] = useState(null);
+  const [tier, setTier] = useState(project?.visual_identity?.video_tier || 'standard');
+  const [savingTier, setSavingTier] = useState(false);
   const [listening, setListening] = useState(false);
   const [stars, setStars] = useState(null); // editable copy of the singers
   const [storyNotes, setStoryNotes] = useState('');
@@ -75,6 +89,31 @@ export default function SongSync({ project, audioAsset, demo = false, onRefresh,
   const polling = useRef(false);
 
   const step = !audioAsset ? 'song' : !project?.has_lyrics ? 'lyrics' : !music?.lines?.length ? 'time' : !music.confirmed ? 'review' : !music.built_at ? 'build' : 'done';
+
+  useEffect(() => {
+    if (demo) return undefined;
+    let live = true;
+    getVideoTiers().then((d) => { if (live) setTiers(d?.tiers || []); }).catch(() => { if (live) setTiers([]); });
+    return () => { live = false; };
+  }, [demo]);
+  useEffect(() => { setTier(project?.visual_identity?.video_tier || 'standard'); }, [project?.id, project?.visual_identity?.video_tier]);
+
+  async function chooseTier(next) {
+    const before = tier;
+    setTier(next);
+    if (demo || !project?.id) return;
+    setSavingTier(true);
+    try {
+      await updateProject(project.id, { visual_identity: { video_tier: next } });
+      onToast?.(next === 'best' ? 'Best quality on: every new shot is made in Full HD with the top video model. Singing shots keep their lip sync.' : 'Video quality saved. It applies to shots you make from now on.');
+      onRefresh?.();
+    } catch (err) {
+      setTier(before);
+      onToast?.(err?.message || 'Video quality could not be saved. Try again.');
+    } finally {
+      setSavingTier(false);
+    }
+  }
 
   useEffect(() => {
     let live = true;
@@ -427,6 +466,18 @@ export default function SongSync({ project, audioAsset, demo = false, onRefresh,
           {step !== 'review' && !music?.concept?.slots?.length && storyCard()}
           {step !== 'review' && (
             <>
+              <label className="sx-field" htmlFor="sx-sync-tier">
+                <span className="sx-field-label">Video quality</span>
+                <span className="sx-select-wrap">
+                  <select id="sx-sync-tier" value={tier} disabled={savingTier} onChange={(e) => chooseTier(e.target.value)}>
+                    {(tiers?.length ? tiers : TIER_FALLBACK).map((t) => (
+                      <option key={t.id} value={t.id} disabled={t.available === false}>
+                        {t.label}{Number.isFinite(t.video_credits) ? ` · ${t.video_credits} credits per 5 s shot` : ''}{t.id === 'best' ? ' · Full HD' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </span>
+              </label>
               <label className="sx-field" htmlFor="sx-sync-res">
                 <span className="sx-field-label">Singing shots</span>
                 <span className="sx-select-wrap">
@@ -445,6 +496,7 @@ export default function SongSync({ project, audioAsset, demo = false, onRefresh,
                   </select>
                 </span>
               </label>
+              {tier === 'best' && <p className="sx-hint">Best quality makes every shot in 1080p, whatever is picked above.</p>}
             </>
           )}
           <div className="sx-sync-actions">
