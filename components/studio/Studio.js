@@ -942,8 +942,13 @@ function StudioWorkspace() {
   }, [watch?.phase, project?.id, lockCut, project?.lock?.locked]);
   const [locking, setLocking] = useState(false);
 
+  /** Reprocess: lock every scene to its newest take and render a fresh cut. */
+  async function rebuildVideo() {
+    if (await lockAll()) watchFull({ fresh: true });
+  }
+
   async function lockAll() {
-    if (!project || locking) return;
+    if (!project || locking) return false;
     const isCurrent = guardRef.current.capture();
     setLocking(true);
     try {
@@ -953,18 +958,20 @@ function StudioWorkspace() {
       if (!isCurrent()) return;
       applyProject(fresh);
       setToast(`All ${r.scenes} scenes are locked in${r.changed ? ` (${r.changed} updated to their newest take)` : ''}. Next: watch your video from start to finish.`);
+      return true;
     } catch (error) {
       if (isCurrent()) setToast(error.message || 'The scenes could not be locked in. Please try again.');
+      return false;
     } finally {
       if (isCurrent()) setLocking(false);
     }
   }
 
-  async function watchFull() {
+  async function watchFull({ fresh = false } = {}) {
     const anyTake = scenes.some((s) => s.output_url && !s.output_is_image);
     if (demoModeEnabled || !project || !anyTake) { playSequence(); return; }
     const fc = project.final_cut;
-    if (fc?.play_url && !finalCutStale) { setWatch({ phase: 'ready', url: fc.play_url }); return; }
+    if (!fresh && fc?.play_url && !finalCutStale) { setWatch({ phase: 'ready', url: fc.play_url }); return; }
     const isCurrent = guardRef.current.capture();
     setWatch({ phase: 'rendering', progress: 0 });
     try {
@@ -2021,8 +2028,8 @@ function StudioWorkspace() {
       ? (finishStep === 'lock'
         ? { title: 'Step 1 of 3 · Lock in your scenes', body: `Every scene is made. Lock them in so the finished video uses the newest take of all ${scenes.length} scenes in your timeline${project?.lock?.unlocked?.length ? ` (${project.lock.unlocked.length} not locked yet)` : ''}. It's free.`, primary: [locking ? 'Locking in...' : 'Lock in all scenes', lockAll], extra: ['Remake this scene', () => remakePicture(scene.id)] }
         : finishStep === 'watch'
-          ? { title: 'Step 2 of 3 · Watch your video', body: `All ${scenes.length} scenes are locked in. Watch it from start to finish, then download it.`, primary: ['Watch my video', watchFull], secondary: ['Download', openExport], extra: ['Remake this scene', () => remakePicture(scene.id)] }
-          : { title: 'Step 3 of 3 · Download your video', body: `All ${scenes.length} scenes are locked in and you've watched this cut. Download it to your device.`, primary: [exportBusy ? 'Rendering...' : 'Download my video', openExport], secondary: ['Watch again', watchFull], extra: ['Remake this scene', () => remakePicture(scene.id)] })
+          ? { title: 'Step 2 of 3 · Watch your video', body: `All ${scenes.length} scenes are locked in. Watch it from start to finish, then download it.`, primary: ['Watch my video', () => watchFull()], secondary: ['Rebuild with latest scenes', rebuildVideo], extra: ['Remake this scene', () => remakePicture(scene.id)] }
+          : { title: 'Step 3 of 3 · Download your video', body: `All ${scenes.length} scenes are locked in and you've watched this cut. Download it to your device.`, primary: [exportBusy ? 'Rendering...' : 'Download my video', openExport], secondary: ['Rebuild with latest scenes', rebuildVideo], extra: ['Remake this scene', () => remakePicture(scene.id)] })
       : { title: `Scene ${index + 1} is done`, body: `${scenesDone} of ${scenes.length} scenes are made. Keep going with the next one.`, primary: nextUnmade ? ['Go to the next scene', () => selectScene(nextUnmade.id)] : null, secondary: ['Watch this scene', togglePlay], extra: ['Remake this scene', () => remakePicture(scene.id)] },
     none: { title: 'Add a scene to begin', body: 'Your video is made of short scenes.', primary: ['Add a scene', () => addScene({})] },
   }[nextStep];
@@ -2090,7 +2097,7 @@ function StudioWorkspace() {
             <Icon.ChevronDown />
           </Link>
           <button type="button" className="sx-btn sx-btn-ghost" onClick={openExport} disabled={(!hasAnyTake && !demoModeEnabled) || exportBusy} title={(!hasAnyTake && !demoModeEnabled) ? 'Make at least one scene move first, then download your video' : 'Download your finished video to this device'}><Icon.Download /> <span className="sx-hide-xs">{exportBusy ? 'Rendering...' : 'Download'}</span></button>
-          <button type="button" className="sx-btn sx-btn-ghost" onClick={watchFull} disabled={!scenes.length || watch?.phase === 'rendering'}><Icon.Play /> <span className="sx-hide-xs">Watch</span></button>
+          <button type="button" className="sx-btn sx-btn-ghost" onClick={() => watchFull()} disabled={!scenes.length || watch?.phase === 'rendering'}><Icon.Play /> <span className="sx-hide-xs">Watch</span></button>
           {advanced ? (
             <button type="button" className="sx-btn sx-btn-gold" data-tour="generate" onClick={openGenerate} disabled={!scene || generating || genState === 'quoting'}>
               <Icon.Spark /> {generating ? 'Generating...' : genState === 'quoting' ? 'Pricing...' : 'Generate'}
