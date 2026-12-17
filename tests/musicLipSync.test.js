@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { alignLyrics, buildTimeline, parseLyrics, timelineToScenes, tokenize, normalizeTimedLines, MAX_SCENE_MS } from '../lib/music/lyrics.js';
 import { planClipTiming, buildFilterGraph } from '../lib/exports/render-video.js';
 import { chooseTakes } from '../lib/exports/choose-takes.js';
@@ -99,13 +102,25 @@ test('renderer cuts song-timed clips on exact frames with no drift', () => {
   const timing = planClipTiming(takes, [{ duration: 5 }, { duration: 5 }, { duration: 5 }]);
   const frames = timing.reduce((t, c) => t + c.frames, 0);
   assert.equal(frames, Math.round(15.999 * 30));
-  assert.ok(timing[2].padSeconds > 1.8); // 5s clip held to fill a 6.9s scene
+  // 5s clip in a 6.9s scene: slowed down (not frozen) to fill it.
+  assert.equal(timing[2].padSeconds, 0);
+  assert.ok(timing[2].stretch > 1.37 && timing[2].stretch < 1.39);
+  // Too short even for slow motion: the rest is held with a push-in. A
+  // lip-synced take is never slowed (the mouth would drift off the words).
+  const short = planClipTiming([{ start_ms: 0, end_ms: 6000 }, { start_ms: 6000, end_ms: 12000, lipSync: true }], [{ duration: 2 }, { duration: 5 }]);
+  assert.equal(short[0].stretch, 1.45);
+  assert.ok(Math.abs(short[0].padSeconds - 3.1) < 0.01);
+  assert.equal(short[1].stretch, undefined);
+  assert.ok(Math.abs(short[1].padSeconds - 1) < 0.01);
   const graph = buildFilterGraph({ clips: timing.map((c) => ({ ...c, hasAudio: false })), size: { width: 1280, height: 720 }, silenceIndexes: { 0: 3, 1: 4, 2: 5 }, watermark: false });
   // Clip 1 has spare footage: 6 extra frames feed a dissolve that starts
   // exactly at its song boundary (4.633 s), so nothing moves off the beat.
   assert.match(graph, /trim=end_frame=145/);
   assert.match(graph, /xfade=transition=fade:duration=0\.200:offset=4\.633/);
-  assert.match(graph, /tpad=stop_mode=clone/);
+  assert.match(graph, /setpts=1\.3800\*PTS/);
+  const held = buildFilterGraph({ clips: short.map((c) => ({ ...c, hasAudio: false })), size: { width: 1280, height: 720 }, silenceIndexes: { 0: 2, 1: 3 }, watermark: false });
+  assert.match(held, /tpad=stop_mode=clone/);
+  assert.match(held, /zoompan=z='if\(gte\(on,87\)/);
   const plain = buildFilterGraph({ clips: timing.map((c) => ({ ...c, hasAudio: false })), size: { width: 1280, height: 720 }, silenceIndexes: { 0: 3, 1: 4, 2: 5 }, watermark: false, editorPass: false });
   assert.match(plain, /trim=end_frame=139/);
   assert.doesNotMatch(plain, /xfade/);
@@ -205,4 +220,32 @@ test('one stray heard word does not drag a line out of order', async () => {
   const t = alignFromPasses(lines, [words], 60000);
   assert.equal(t[1].confidence, 0); // flagged, re-placed between neighbours
   assert.ok(t[1].start_ms >= t[0].end_ms && t[1].end_ms <= t[2].start_ms);
+});
+
+test('real ffmpeg render: held, slowed and dissolving takes join in one cut (2026-12-17 export failure)', { skip: spawnSync('ffmpeg', ['-version']).status !== 0 && 'ffmpeg not installed' }, () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cut-'));
+  try {
+    const f = (name) => path.join(dir, name);
+    const ff = (...args) => execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...args]);
+    ff('-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=24:d=4', '-c:v', 'libx264', f('long.mp4'));
+    ff('-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=25:d=2.5', '-c:v', 'libx264', f('mid.mp4'));
+    ff('-f', 'lavfi', '-i', 'testsrc=size=180x320:rate=30:d=1', '-c:v', 'libx264', f('tiny.mp4'));
+    // dissolve -> slow motion -> hold + push-in (lip sync) -> dissolve -> end
+    const files = ['long.mp4', 'mid.mp4', 'tiny.mp4', 'long.mp4', 'long.mp4'];
+    const durations = [4, 2.5, 1, 4, 4];
+    const takes = files.map((_, i) => ({ start_ms: i * 3000, end_ms: (i + 1) * 3000, lipSync: i === 2 }));
+    const timing = planClipTiming(takes, durations.map((duration) => ({ duration })));
+    const clips = timing.map((c) => ({ ...c, hasAudio: false }));
+    const silenceIndexes = Object.fromEntries(files.map((_, i) => [i, files.length + i]));
+    const graph = buildFilterGraph({ clips, size: { width: 320, height: 180 }, silenceIndexes, watermark: false });
+    assert.match(graph, /xfade/);
+    assert.match(graph, /concat=n=2/);
+    ff(...files.flatMap((name) => ['-i', f(name)]),
+      ...files.flatMap(() => ['-f', 'lavfi', '-t', '3', '-i', 'anullsrc=r=48000:cl=stereo']),
+      '-filter_complex', graph, '-map', '[vout]', '-map', '[aout]', '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', f('out.mp4'));
+    const frames = Number(execFileSync('ffprobe', ['-v', 'error', '-count_frames', '-select_streams', 'v', '-show_entries', 'stream=nb_read_frames', '-of', 'csv=p=0', f('out.mp4')]).toString().trim());
+    assert.equal(frames, 15 * 30); // every scene lands exactly on its song slot
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
