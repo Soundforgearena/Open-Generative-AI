@@ -9,6 +9,7 @@ import {
 import { canRead, canWrite } from '../../../../lib/studio/access';
 import { resolveMedia } from '../../../../lib/storage/media.js';
 import { finalCutView } from '../../../../lib/storage/final-cut.js';
+import { lockState } from '../../../../lib/exports/lock-state.js';
 
 const BUCKET = 'cinexvideo-references';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -48,6 +49,8 @@ export async function GET(request, { params }) {
       })
     : [];
 
+  const lock = lockState(scenes, versions);
+
   // References live in a private bucket; hand back short-lived signed URLs only.
   const library = await Promise.all(
     assets.map(async (asset) => ({
@@ -69,6 +72,8 @@ export async function GET(request, { params }) {
       has_lyrics: Boolean(String(project.director_plan?.lyrics || '').trim()),
       // Latest finished video, with 15-minute links to watch or download it.
       final_cut: finalCutView(project.final_cut, project.title),
+      // "Lock in scenes": every scene's take for the finished video is chosen.
+      lock: { locked: lock.locked, unlocked: lock.unlocked, missing: lock.missing, cut: lock.cut },
     },
     active_jobs: activeJobs.map((job) => ({ request_id: job.provider_request_id, scene_id: job.scene_id, started_at: job.created_at })),
     // Takes and stills kept in our storage get 15-minute signed links; the

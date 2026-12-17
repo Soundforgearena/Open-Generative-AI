@@ -126,3 +126,29 @@ test('rate limiter blocks bursts and recovers after the window', () => {
   assert.equal(hit('k', opts, 20).allowed, false);
   assert.equal(hit('k', opts, 1100).allowed, true);
 });
+
+test('lock in scenes: every scene in the timeline locked to the take the video uses', async () => {
+  const { lockState } = await import('../lib/exports/lock-state.js');
+  const v = (id, scene_id, version, approved = false) => ({ id, scene_id, version, approved, status: 'completed', output_url: `https://x/${id}` });
+  const scenes = [
+    { id: 'a', position: 1, status: 'approved' },
+    { id: 'b', position: 2, status: 'needs_review' }, // remade, new take not locked yet
+  ];
+  const versions = [v('a1', 'a', 1, true), v('b1', 'b', 1, true), v('b2', 'b', 2)];
+  const open = lockState(scenes, versions);
+  assert.equal(open.locked, false);
+  assert.deepEqual(open.unlocked, ['b']);
+  assert.deepEqual(open.takes.map((t) => t.version_id), ['a1', 'b2']);
+  const done = lockState([scenes[0], { ...scenes[1], status: 'approved' }], [v('a1', 'a', 1, true), v('b1', 'b', 1), v('b2', 'b', 2, true)]);
+  assert.equal(done.locked, true);
+  assert.equal(done.cut, open.cut); // same takes = same cut
+  // A scene with no video yet can't be locked.
+  const gap = lockState([...scenes, { id: 'c', position: 3, title: 'Outro' }], versions);
+  assert.equal(gap.locked, false);
+  assert.equal(gap.cut, null);
+  const route = readFileSync(new URL('../app/api/projects/[id]/lock/route.js', import.meta.url), 'utf8');
+  assert.match(route, /adoptFinishedTake/);
+  const studio = readFileSync(new URL('../components/studio/Studio.js', import.meta.url), 'utf8');
+  assert.match(studio, /'Lock in all scenes'/);
+  assert.match(studio, /finishStep = !project\?\.lock\?\.locked \? 'lock' : watchedCut !== lockCut \? 'watch' : 'download'/);
+});

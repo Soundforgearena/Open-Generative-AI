@@ -22,6 +22,7 @@ import {
   getAccount,
   getCatalog,
   getProject,
+  lockScenes,
   updateReference,
   listProjects,
   preflightGeneration,
@@ -391,6 +392,7 @@ function StudioWorkspace() {
       music: result.project.music || null,
       has_lyrics: Boolean(result.project.has_lyrics),
       final_cut: result.project.final_cut || null,
+      lock: result.project.lock || null,
     });
     setAspect(result.project.visual_identity?.aspect_ratio || '16:9');
     setScenes(mapped);
@@ -924,6 +926,40 @@ function StudioWorkspace() {
   // the project's Final cut, so it opens at once next time.
   const [watch, setWatch] = useState(null); // { phase, url, progress, error }
   const watchUrl = useRef('');
+  // "Lock in scenes" -> "Watch my video" -> "Download": the finished video is
+  // only offered for download once every scene is locked in and the creator
+  // has watched that exact cut (remembered per project on this device).
+  const lockCut = project?.lock?.cut || '';
+  const [watchedCut, setWatchedCut] = useState('');
+  useEffect(() => {
+    if (!project?.id) return;
+    try { setWatchedCut(window.localStorage.getItem(`cinex-watched-cut:${project.id}`) || ''); } catch { setWatchedCut(''); }
+  }, [project?.id]);
+  useEffect(() => {
+    if (watch?.phase !== 'ready' || !project?.id || !lockCut || !project?.lock?.locked) return;
+    setWatchedCut(lockCut);
+    try { window.localStorage.setItem(`cinex-watched-cut:${project.id}`, lockCut); } catch { /* storage blocked */ }
+  }, [watch?.phase, project?.id, lockCut, project?.lock?.locked]);
+  const [locking, setLocking] = useState(false);
+
+  async function lockAll() {
+    if (!project || locking) return;
+    const isCurrent = guardRef.current.capture();
+    setLocking(true);
+    try {
+      await flush();
+      const r = await lockScenes(project.id);
+      const fresh = await getProject(project.id);
+      if (!isCurrent()) return;
+      applyProject(fresh);
+      setToast(`All ${r.scenes} scenes are locked in${r.changed ? ` (${r.changed} updated to their newest take)` : ''}. Next: watch your video from start to finish.`);
+    } catch (error) {
+      if (isCurrent()) setToast(error.message || 'The scenes could not be locked in. Please try again.');
+    } finally {
+      if (isCurrent()) setLocking(false);
+    }
+  }
+
   async function watchFull() {
     const anyTake = scenes.some((s) => s.output_url && !s.output_is_image);
     if (demoModeEnabled || !project || !anyTake) { playSequence(); return; }
@@ -1700,7 +1736,7 @@ function StudioWorkspace() {
     try {
       const fresh = await getProject(project.id);
       const fc = fresh?.project?.final_cut || null;
-      setProject((p) => (p && p.id === fresh?.project?.id ? { ...p, final_cut: fc } : p));
+      setProject((p) => (p && p.id === fresh?.project?.id ? { ...p, final_cut: fc, lock: fresh.project.lock || p.lock || null } : p));
       return fc;
     } catch {
       return null;
@@ -1965,8 +2001,12 @@ function StudioWorkspace() {
   const scenesDone = scenes.filter((s) => stepOf(s) === 'done').length;
   // The saved Final cut is out of date once any scene has a newer video.
   const finalCutAt = Date.parse(project?.final_cut?.saved_at || '');
-  const finalCutStale = Number.isFinite(finalCutAt) && scenes.some((s) => (s.versions || []).some((v) => v.status === 'completed' && v.output_url && Date.parse(v.created_at || '') > finalCutAt));
+  // Compared by the exact takes in the cut when both are known.
+  const finalCutStale = project?.final_cut?.cut && lockCut
+    ? project.final_cut.cut !== lockCut
+    : Number.isFinite(finalCutAt) && scenes.some((s) => (s.versions || []).some((v) => v.status === 'completed' && v.output_url && Date.parse(v.created_at || '') > finalCutAt));
   const nextStep = stepOf(scene);
+  const finishStep = !project?.lock?.locked ? 'lock' : watchedCut !== lockCut ? 'watch' : 'download';
   const stepIndex = { describe: 0, picture: 1, approve: 1, working: 1, move: 2, done: 3 }[nextStep] ?? 0;
   const busyNow = generating || genState === 'quoting' || readOnly;
   const nextUnmade = scenes.find((s, i) => i > index && stepOf(s) !== 'done') || scenes.find((s) => stepOf(s) !== 'done' && s.id !== scene?.id);
@@ -1978,7 +2018,11 @@ function StudioWorkspace() {
     move: { title: 'Step 3 · Make it move', body: `Your picture becomes a ${formatClock(scene?.duration_seconds || 5)} video${controls.dialogue?.trim() ? ', with the line spoken out loud' : ''}. You see the price before anything is charged.`, primary: ['Make it move', openGenerate], secondary: ['Change the picture', () => approveStill(scene.id, false)] },
     working: { title: `Making scene ${index + 1}...`, body: 'This usually takes a minute or two. You can work on other scenes while you wait.' },
     done: scenesDone === scenes.length
-      ? { title: 'Your video is ready', body: finalCutStale ? 'Some scenes changed since your last download. Watch it from start to finish, then download it again to get the new version.' : 'Every scene is made. Watch it from start to finish, then download it.', primary: ['Watch my video', watchFull], secondary: [finalCutStale ? 'Download the new version' : 'Download', openExport], extra: ['Remake this scene', () => remakePicture(scene.id)] }
+      ? (finishStep === 'lock'
+        ? { title: 'Step 1 of 3 · Lock in your scenes', body: `Every scene is made. Lock them in so the finished video uses the newest take of all ${scenes.length} scenes in your timeline${project?.lock?.unlocked?.length ? ` (${project.lock.unlocked.length} not locked yet)` : ''}. It's free.`, primary: [locking ? 'Locking in...' : 'Lock in all scenes', lockAll], extra: ['Remake this scene', () => remakePicture(scene.id)] }
+        : finishStep === 'watch'
+          ? { title: 'Step 2 of 3 · Watch your video', body: `All ${scenes.length} scenes are locked in. Watch it from start to finish, then download it.`, primary: ['Watch my video', watchFull], secondary: ['Download', openExport], extra: ['Remake this scene', () => remakePicture(scene.id)] }
+          : { title: 'Step 3 of 3 · Download your video', body: `All ${scenes.length} scenes are locked in and you've watched this cut. Download it to your device.`, primary: [exportBusy ? 'Rendering...' : 'Download my video', openExport], secondary: ['Watch again', watchFull], extra: ['Remake this scene', () => remakePicture(scene.id)] })
       : { title: `Scene ${index + 1} is done`, body: `${scenesDone} of ${scenes.length} scenes are made. Keep going with the next one.`, primary: nextUnmade ? ['Go to the next scene', () => selectScene(nextUnmade.id)] : null, secondary: ['Watch this scene', togglePlay], extra: ['Remake this scene', () => remakePicture(scene.id)] },
     none: { title: 'Add a scene to begin', body: 'Your video is made of short scenes.', primary: ['Add a scene', () => addScene({})] },
   }[nextStep];
@@ -2052,7 +2096,7 @@ function StudioWorkspace() {
               <Icon.Spark /> {generating ? 'Generating...' : genState === 'quoting' ? 'Pricing...' : 'Generate'}
             </button>
           ) : guide?.primary && (
-            <button type="button" className="sx-btn sx-btn-gold sx-top-next" data-tour="generate" onClick={guide.primary[1]} disabled={busyNow}>
+            <button type="button" className="sx-btn sx-btn-gold sx-top-next" data-tour="generate" onClick={guide.primary[1]} disabled={busyNow || locking}>
               <Icon.Spark /> {generating ? 'Working...' : genState === 'quoting' ? 'Getting the price...' : guide.primary[0]}
             </button>
           )}
@@ -2204,7 +2248,7 @@ function StudioWorkspace() {
                 <p className="sx-hint">{guide.body}</p>
                 {(guide.primary || guide.secondary) && (
                   <div className="sx-guide-actions">
-                    {guide.primary && <button type="button" className="sx-btn sx-btn-gold" onClick={guide.primary[1]} disabled={busyNow}>{genState === 'quoting' ? 'Getting the price...' : guide.primary[0]}</button>}
+                    {guide.primary && <button type="button" className="sx-btn sx-btn-gold" onClick={guide.primary[1]} disabled={busyNow || locking}>{genState === 'quoting' ? 'Getting the price...' : guide.primary[0]}</button>}
                     {guide.secondary && <button type="button" className="sx-btn sx-btn-ghost" onClick={guide.secondary[1]} disabled={busyNow && nextStep !== 'done'}>{guide.secondary[0]}</button>}
                     {guide.extra && <button type="button" className="sx-link-btn" onClick={guide.extra[1]} disabled={busyNow} title="Make a new picture for this scene, then a new video. Your current video is kept until the new one is ready.">{guide.extra[0]}</button>}
                   </div>
