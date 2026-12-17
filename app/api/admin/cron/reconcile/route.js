@@ -14,6 +14,7 @@ import { runChainedMaintenance } from '../../../../../lib/admin/chained-maintena
 import { archiveSoon, sweepMedia } from '../../../../../lib/storage/archive.js';
 import { muapiOutput, firstOutputUrl } from '../../../../../lib/providers/muapi-output.js';
 import { currentRequestId, isBusyFailure, MAX_BUSY_RETRIES } from '../../../../../lib/generation/busy-retry.js';
+import { adoptFinishedTake } from '../../../../../lib/generation/adopt-take.js';
 
 export const dynamic = 'force-dynamic';
 
@@ -102,7 +103,8 @@ async function completeJob(job, data, headers = {}) {
       { status: 'completed', output_url: outputUrl }
     );
     archiveSoon('take', savedTake.data?.[0], { selectOne, selectRows, insertRows, updateRows });
-    await updateRows('scenes', { id: `eq.${job.scene_id}` }, { status: 'needs_review' });
+    // The new take replaces the old one in the scene and the finished video.
+    await adoptFinishedTake({ sceneId: job.scene_id, version: job.scene_version, updateRows });
   }
 }
 

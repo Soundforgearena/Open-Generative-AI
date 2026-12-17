@@ -19,6 +19,7 @@ import { muapiOutput, firstOutputUrl } from '../../../../lib/providers/muapi-out
 import { attemptIsStuck, handleFailover } from '../../../../lib/generation/failover.js';
 import { currentRequestId, handleBusyFailure } from '../../../../lib/generation/busy-retry.js';
 import { canRemakeTake, checkTakeQuality, handleQualityRemake } from '../../../../lib/generation/take-quality.js';
+import { adoptFinishedTake } from '../../../../lib/generation/adopt-take.js';
 
 function normaliseStatus(raw) {
   const value = String(raw || '').toLowerCase();
@@ -196,9 +197,8 @@ export async function GET(request, { params }) {
         );
         // Copy the take into our own storage before the provider's link expires.
         archiveSoon('take', savedTake.data?.[0], { selectOne, selectRows, insertRows, updateRows });
-        // A finished take waits for approval; it does not silently replace the
-        // scene the user already signed off on.
-        await updateRows('scenes', { id: `eq.${job.scene_id}` }, { status: 'needs_review' });
+        // The new take replaces the old one in the scene and the finished video.
+        await adoptFinishedTake({ sceneId: job.scene_id, version: job.scene_version, updateRows });
       }
 
       await insertRows('admin_metric_events', {

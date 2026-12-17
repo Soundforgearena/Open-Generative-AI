@@ -59,7 +59,7 @@ export async function POST(request) {
   const project = body.project_id ? await selectOne('projects', { id: `eq.${body.project_id}` }, 'id,owner_id,title,lane,final_cut') : null;
   if (!canWrite(project, { user })) return safeError('Project not found.', 404);
 
-  const scenes = await selectRows('scenes', { project_id: `eq.${project.id}`, order: 'position.asc' }, 'id,position,title,duration_seconds,start_ms,end_ms,lip_sync,shot_direction');
+  const scenes = await selectRows('scenes', { project_id: `eq.${project.id}`, order: 'position.asc' }, 'id,position,title,status,duration_seconds,start_ms,end_ms,lip_sync,shot_direction');
   if (!scenes.length) return safeError('Add and generate scenes before downloading your video.', 409);
   const versions = await selectRows(
     'scene_versions',

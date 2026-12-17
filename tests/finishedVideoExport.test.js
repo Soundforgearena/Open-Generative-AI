@@ -56,17 +56,44 @@ test('only public https media is fetched', () => {
   assert.equal(safeFileName('My: "Video"/1'), 'My Video 1.mp4');
 });
 
-test('finished cut uses the approved take, else the newest, and lists unfinished scenes', () => {
-  const scenes = [{ id: 'a', position: 1, title: 'Intro' }, { id: 'b', position: 2, title: 'Hook' }, { id: 'c', position: 3, title: 'Outro' }];
+test('finished cut uses the newest take (a remade scene always shows), unless the creator chose one', () => {
+  const scenes = [
+    { id: 'a', position: 1, title: 'Intro', status: 'needs_review' },
+    { id: 'b', position: 2, title: 'Hook' },
+    { id: 'c', position: 3, title: 'Outro' },
+    { id: 'd', position: 4, title: 'Bridge', status: 'approved' },
+  ];
   const versions = [
+    // Scene a was remade: take 2 finished after take 1 was approved.
     { id: 'a1', scene_id: 'a', version: 1, output_url: 'https://x/a1', approved: true },
     { id: 'a2', scene_id: 'a', version: 2, output_url: 'https://x/a2', approved: false },
     { id: 'b1', scene_id: 'b', version: 1, output_url: 'https://x/b1' },
     { id: 'b2', scene_id: 'b', version: 2, output_url: 'https://x/b2' },
+    // Scene d: the creator went back to take 1 with "Use this take".
+    { id: 'd1', scene_id: 'd', version: 1, output_url: 'https://x/d1', approved: true },
+    { id: 'd2', scene_id: 'd', version: 2, output_url: 'https://x/d2', approved: false },
   ];
   const { takes, missing } = chooseTakes(scenes, versions);
-  assert.deepEqual(takes.map((t) => t.version_id), ['a1', 'b2']);
+  assert.deepEqual(takes.map((t) => t.version_id), ['a2', 'b2', 'd1']);
   assert.deepEqual(missing, ['Scene 3 (Outro)']);
+});
+
+test('a finished take becomes the scene take right away (job poll and reconcile)', async () => {
+  const { adoptFinishedTake } = await import('../lib/generation/adopt-take.js');
+  const calls = [];
+  await adoptFinishedTake({ sceneId: 's1', version: 3, updateRows: async (...args) => { calls.push(args); } });
+  assert.deepEqual(calls, [
+    ['scene_versions', { scene_id: 'eq.s1', approved: 'eq.true' }, { approved: false }],
+    ['scene_versions', { scene_id: 'eq.s1', version: 'eq.3' }, { approved: true }],
+    ['scenes', { id: 'eq.s1' }, { status: 'approved', active_version: 3 }],
+  ]);
+  for (const file of ['../app/api/jobs/[requestId]/route.js', '../app/api/admin/cron/reconcile/route.js']) {
+    const src = readFileSync(new URL(file, import.meta.url), 'utf8');
+    assert.match(src, /adoptFinishedTake\(\{ sceneId: job\.scene_id, version: job\.scene_version/);
+    assert.doesNotMatch(src, /status: 'needs_review'/);
+  }
+  const route = readFileSync(new URL('../app/api/exports/video/route.js', import.meta.url), 'utf8');
+  assert.match(route, /'id,position,title,status,/);
 });
 
 test('download is only the finished video: no raw take or ZIP downloads exist', () => {
