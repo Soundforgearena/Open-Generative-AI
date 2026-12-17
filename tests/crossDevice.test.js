@@ -24,7 +24,7 @@ test('busy answer is a free 409 the Studio recognises', async () => {
 });
 
 test('the run summary says skipped scenes were not charged twice', () => {
-  assert.match(runSummary({ kind: 'take', made: 1, elsewhere: 2 }), /2 scenes were already being made on another device.*not charged twice/);
+  assert.match(runSummary({ kind: 'take', made: 1, elsewhere: 2 }), /2 scenes were not remade: they are still being made.*nothing was charged/);
 });
 
 test('both routes refuse a second job on a busy scene before charging', () => {
@@ -35,4 +35,31 @@ test('both routes refuse a second job on a busy scene before charging', () => {
   const studio = readFileSync(new URL('../components/studio/Studio.js', import.meta.url), 'utf8');
   assert.match(studio, /visibilitychange/);
   assert.match(studio, /liveMark\(fresh\) === liveRef\.current\.mark/);
+});
+
+test('a picture lost to a server restart stops locking its scene and frees its credits', async () => {
+  const { STALE_IMAGE_MS } = await import('../lib/generation/scene-busy.js');
+  const now = Date.parse('2026-12-17T14:44:06Z');
+  const dead = { id: 'j-dead', operation: 'image', status: 'running', created_at: '2026-12-17T14:42:05Z', updated_at: '2026-12-17T14:42:05Z', idempotency_key: 'still:a', reservation_reference: 'r-1' };
+  const updates = [];
+  const rpcs = [];
+  const free = await sceneBusy(async () => [dead], 's', ['image'], now, {
+    updateRows: async (table, q, patch) => { updates.push({ table, q, patch }); },
+    callRpc: async (name, args) => { rpcs.push({ name, args }); },
+  });
+  assert.equal(free, null);
+  assert.deepEqual(updates[0], { table: 'generation_requests', q: { id: 'eq.j-dead', status: 'eq.running' }, patch: { status: 'released', error_note: 'worker_lost' } });
+  assert.deepEqual(rpcs[0], { name: 'release_reservation_v2', args: { p_reservation_id: 'r-1', p_reason: 'worker_lost' } });
+  // A picture still being made (fresh heartbeat) keeps the scene locked.
+  const alive = { ...dead, id: 'j-live', updated_at: new Date(now - STALE_IMAGE_MS + 5000).toISOString() };
+  assert.equal((await sceneBusy(async () => [alive], 's', ['image'], now))?.id, 'j-live');
+  // Videos run at the provider, not in the request: never treated as lost here.
+  const video = { ...dead, id: 'v1', operation: 'video' };
+  assert.equal((await sceneBusy(async () => [video], 's', ['video', 'lip_sync'], now))?.id, 'v1');
+});
+
+test('still jobs refresh their row while the picture is made', () => {
+  const still = readFileSync(new URL('../lib/generation/still-job.js', import.meta.url), 'utf8');
+  assert.match(still, /setInterval\([^]*generation_requests[^]*STILL_HEARTBEAT_MS\)/);
+  assert.match(still, /finally \{\s*clearInterval\(heartbeat\);/);
 });

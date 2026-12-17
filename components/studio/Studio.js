@@ -520,7 +520,9 @@ function StudioWorkspace() {
 
   useEffect(() => {
     if (!toast) return undefined;
-    const t = window.setTimeout(() => setToast(''), 4200);
+    // Long messages (why a scene wasn't made) stay up long enough to read.
+    const words = String(toast).split(/\s+/).length;
+    const t = window.setTimeout(() => setToast(''), Math.min(14_000, Math.max(4200, words * 330)));
     return () => window.clearTimeout(t);
   }, [toast]);
 
@@ -1595,7 +1597,7 @@ function StudioWorkspace() {
             pictured = true;
           } catch (error) {
             if (error.status === 409 && /already made/i.test(error.message || '')) pictured = true;
-            else if (error.data?.code === 'scene_busy') { elsewhere += 1; finishItem(id); continue; }
+            else if (error.data?.code === 'scene_busy') { elsewhere += 1; setScenes((cur) => cur.map((x) => (x.id === s.id ? { ...x, status: 'draft' } : x))); finishItem(id); continue; }
             else if (error.data?.blocked) { blocked += 1; addBlock(s, error.data); }
             else if (error.status === 402) throw error;
             else failed += 1;
