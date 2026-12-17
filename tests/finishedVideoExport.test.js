@@ -56,7 +56,7 @@ test('only public https media is fetched', () => {
   assert.equal(safeFileName('My: "Video"/1'), 'My Video 1.mp4');
 });
 
-test('finished cut uses the newest take (a remade scene always shows), unless the creator chose one', () => {
+test('finished cut uses each scene\'s newest take, exactly what the Studio shows', () => {
   const scenes = [
     { id: 'a', position: 1, title: 'Intro', status: 'needs_review' },
     { id: 'b', position: 2, title: 'Hook' },
@@ -69,12 +69,12 @@ test('finished cut uses the newest take (a remade scene always shows), unless th
     { id: 'a2', scene_id: 'a', version: 2, output_url: 'https://x/a2', approved: false },
     { id: 'b1', scene_id: 'b', version: 1, output_url: 'https://x/b1' },
     { id: 'b2', scene_id: 'b', version: 2, output_url: 'https://x/b2' },
-    // Scene d: the creator went back to take 1 with "Use this take".
+    // Scene d: an older take approved earlier (e.g. by a lock) never beats a newer remake.
     { id: 'd1', scene_id: 'd', version: 1, output_url: 'https://x/d1', approved: true },
     { id: 'd2', scene_id: 'd', version: 2, output_url: 'https://x/d2', approved: false },
   ];
   const { takes, missing } = chooseTakes(scenes, versions);
-  assert.deepEqual(takes.map((t) => t.version_id), ['a2', 'b2', 'd1']);
+  assert.deepEqual(takes.map((t) => t.version_id), ['a2', 'b2', 'd2']);
   assert.deepEqual(missing, ['Scene 3 (Outro)']);
 });
 
