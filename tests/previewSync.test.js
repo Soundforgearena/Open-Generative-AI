@@ -30,6 +30,8 @@ test('a sung scene always goes to the singing model once its picture is approved
 
 test('Watch plays the whole edited film, made free from the existing takes', () => {
   const studio = readFileSync(new URL('../components/studio/Studio.js', import.meta.url), 'utf8');
-  assert.match(studio, /onClick=\{watchFull\}/);
+  assert.match(studio, /onClick=\{\(\) => watchFull\(\)\}/);
+  // Rebuild: lock every scene to its newest take, then render a fresh cut.
+  assert.match(studio, /if \(await lockAll\(\)\) watchFull\(\{ fresh: true \}\)/);
   assert.match(studio, /renderFinishedVideoFile\(project\.id, \{\s*clean: false,/);
 });

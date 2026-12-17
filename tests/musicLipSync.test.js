@@ -142,6 +142,9 @@ test('export prefers the lip-synced take for sung scenes', () => {
   assert.equal(takes[0].version_id, 'v2');
   assert.equal(takes[0].end_ms, 4000);
   assert.deepEqual(unsynced, ['Scene 2 (Verse)']);
+  // A newer remake beats an older lip-synced take (it is what the Studio shows).
+  const remade = chooseTakes(scenes, [...versions, { id: 'v4', scene_id: 's1', version: 3, output_url: 'https://a/4.mp4', kind: 'video' }]);
+  assert.equal(remade.takes[0].version_id, 'v4');
 });
 
 test('lip sync is priced per second of song audio', () => {
