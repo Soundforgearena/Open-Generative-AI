@@ -24,7 +24,7 @@ test('busy answer is a free 409 the Studio recognises', async () => {
 });
 
 test('the run summary says skipped scenes were not charged twice', () => {
-  assert.match(runSummary({ kind: 'take', made: 1, elsewhere: 2 }), /2 scenes were already being made on another device.*not charged twice/);
+  assert.match(runSummary({ kind: 'take', made: 1, elsewhere: 2 }), /2 scenes were not remade: they are still being made.*nothing was charged/);
 });
 
 test('both routes refuse a second job on a busy scene before charging', () => {
