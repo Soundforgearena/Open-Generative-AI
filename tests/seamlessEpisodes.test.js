@@ -193,3 +193,37 @@ test('the Director writes episodes as one continuous flow, and episodes into eac
   assert.match(ctx, /PREVIOUS EPISODE ENDS ON .*Maya steps onto the empty bus/);
   assert.doesNotMatch(seriesContextText({ title: 'Last Bus', bible: {}, episodes, episodeNumber: 1 }), /PREVIOUS EPISODE ENDS ON/);
 });
+
+test('a single scene downloads exactly as made, so its last frame still matches the next scene', async () => {
+  const { renderFinishedVideo } = await import('../lib/exports/render-video.js');
+  const dir = mkdtempSync(path.join(tmpdir(), 'scene-dl-'));
+  try {
+    const take = path.join(dir, 'take.mp4');
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=320x180:r=30:d=1', '-f', 'lavfi', '-i', 'color=c=blue:s=320x180:r=30:d=0.2',
+      '-filter_complex', '[0:v][1:v]concat=n=2:v=1[v]', '-map', '[v]', '-pix_fmt', 'yuv420p', '-y', take]);
+    const out = await renderFinishedVideo({ takes: [{ localFile: take, duration: 0 }], watermark: false, audioMix: 'duck', editorPass: false });
+    try {
+      const jpg = await lastFrame(out.file, path.join(dir, 'end.jpg'));
+      assert.ok(jpg.length > 64);
+      const rgb = execFileSync('ffmpeg', ['-v', 'error', '-i', path.join(dir, 'end.jpg'), '-vf', 'scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
+      assert.ok(rgb[2] > 180 && rgb[0] < 60, `expected the take's own blue last frame, got ${[...rgb]}`);
+      assert.ok(Math.abs(out.duration - 1.2) < 0.1, 'the whole take, nothing trimmed or held');
+    } finally {
+      await out.cleanup();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('single-scene downloads are for episodes: free with watermark, paid without, never the Final cut', () => {
+  const route = read('../app/api/exports/video/route.js');
+  assert.match(route, /Single-scene downloads are for episodes/);
+  assert.match(route, /editorPass: !single/);
+  assert.match(route, /const soundtrackUrl = !single/);
+  assert.match(route, /const saving = !single/);
+  assert.match(route, /'scene', single\.id/, 'a paid scene is its own purchase, re-downloadable for 7 days');
+  const studio = read('../components/studio/Studio.js');
+  assert.match(studio, /Download this scene/);
+  assert.match(studio, /project\.lane !== 'music_video' && scene && \(scene\.versions/);
+});

@@ -6,7 +6,7 @@ import { rulerMarks } from '../lib/studio/studio-model.js';
 const studio = readFileSync(new URL('../components/studio/Studio.js', import.meta.url), 'utf8');
 
 test('free download never depends on the paid quote', () => {
-  assert.match(studio, /Promise\.allSettled\(\[quoteFinishedVideo\(project\.id, false\), quoteFinishedVideo\(project\.id, true\)\]\)/);
+  assert.match(studio, /Promise\.allSettled\(\[quoteFinishedVideo\(project\.id, false, single\?\.id\), quoteFinishedVideo\(project\.id, true, single\?\.id\)\]\)/);
   assert.ok(!/Promise\.all\(\[quoteFinishedVideo/.test(studio));
 });
 
