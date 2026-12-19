@@ -16,6 +16,7 @@ import { demoModeEnabled } from '@/lib/demo-mode';
 import {
   createScene,
   deleteReference,
+  deleteProject,
   deleteScene,
   feelScenes,
   renderFinishedVideoFile,
@@ -336,6 +337,7 @@ function StudioWorkspace() {
   const [dragId, setDragId] = useState('');
   const [dropIndex, setDropIndex] = useState(-1);
   const [deleteDialog, setDeleteDialog] = useState(null);
+  const [projectDelete, setProjectDelete] = useState(null); // { busy } while the confirm is open
   const [celebrate, setCelebrate] = useState('');
   const [genStartedAt, setGenStartedAt] = useState(0);
   const [sceneBusy, setSceneBusy] = useState(false);
@@ -1032,10 +1034,11 @@ function StudioWorkspace() {
       if (e.key === 'Escape') {
         if (exportState.open) { if (!exportBusy) closeExport(); return; }
         if (deleteDialog) { setDeleteDialog(null); return; }
+        if (projectDelete) { if (!projectDelete.busy) setProjectDelete(null); return; }
         if (genDialog) { if (!generating) setGenDialog(null); return; }
         if (lipDialog) { setLipDialog(null); return; }
       }
-      if (loadState !== 'ready' || genDialog || deleteDialog || exportState.open) return;
+      if (loadState !== 'ready' || genDialog || deleteDialog || projectDelete || exportState.open) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
       if (e.key === 'ArrowRight') step(1);
@@ -1116,6 +1119,29 @@ function StudioWorkspace() {
       if (!isCurrent()) return;
       setScenes(previous);
       setToast(error.message || 'The new order could not be saved.');
+    }
+  }
+
+  // Deletes the whole project for good, then opens the next one (or the
+  // dashboard when it was the last). Unsaved edits are dropped, not saved.
+  async function removeProject() {
+    if (!project?.id || readOnly || demoModeEnabled || projectDelete?.busy) return;
+    const id = project.id;
+    setProjectDelete({ busy: true });
+    try {
+      await deleteProject(id);
+      window.clearTimeout(saveTimer.current);
+      dirty.current.clear();
+      projectDirty.current = null;
+      clearJournal(id);
+      try { window.localStorage.removeItem(`cinex-watched-cut:${id}`); } catch { /* storage blocked */ }
+      const rest = projects.filter((p) => p.id !== id);
+      setProjects(rest);
+      setProjectDelete(null);
+      router.replace(rest[0] ? `/studio?project=${encodeURIComponent(rest[0].id)}` : '/dashboard');
+    } catch (error) {
+      setProjectDelete(null);
+      setToast(error.message || 'The project could not be deleted. Please try again.');
     }
   }
 
@@ -2153,6 +2179,9 @@ function StudioWorkspace() {
                 </button>
               ))}
               <Link href="/create" className="sx-menu-new"><Icon.Plus /> New project</Link>
+              {!readOnly && !demoModeEnabled && (
+                <button type="button" className="is-danger" onClick={() => { setMenu(''); setProjectDelete({ busy: false }); }}>Delete this project</button>
+              )}
             </div>
           )}
         </div>
@@ -2937,6 +2966,20 @@ function StudioWorkspace() {
             <div className="sx-dialog-actions">
               <button type="button" className="sx-btn" autoFocus onClick={() => setDeleteDialog(null)}>Keep scene</button>
               <button type="button" className="sx-btn sx-btn-danger" onClick={() => removeScene(deleteDialog.id, true)}>Delete scene</button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {projectDelete && (
+        <div className="sx-backdrop" role="presentation" onClick={() => { if (!projectDelete.busy) setProjectDelete(null); }}>
+          <section className="sx-dialog" role="alertdialog" aria-modal="true" aria-labelledby="sx-del-project-title" onClick={(e) => e.stopPropagation()}>
+            <p className="sx-kicker">Delete project</p>
+            <h2 id="sx-del-project-title">Delete “{project.title || 'Untitled project'}”?</h2>
+            <p className="sx-hint">All {scenes.length} scene{scenes.length === 1 ? '' : 's'}, with their pictures and videos, are removed for good. This cannot be undone, and credits already spent are not refunded. Download anything you want to keep first.</p>
+            <div className="sx-dialog-actions">
+              <button type="button" className="sx-btn" autoFocus disabled={projectDelete.busy} onClick={() => setProjectDelete(null)}>Keep project</button>
+              <button type="button" className="sx-btn sx-btn-danger" disabled={projectDelete.busy} onClick={removeProject}>{projectDelete.busy ? 'Deleting...' : 'Delete project'}</button>
             </div>
           </section>
         </div>

@@ -3,6 +3,7 @@ import {
   selectOne,
   selectRows,
   updateRows,
+  deleteRows,
   createSignedDownloadUrl,
   safeError,
 } from '../../../../lib/cinexvideo-server';
@@ -125,4 +126,36 @@ export async function PATCH(request, { params }) {
   const updated = await updateRows('projects', { id: `eq.${id}` }, patch);
   if (!updated.ok) return safeError('Project could not be updated.', 500);
   return Response.json({ project: updated.data?.[0] || null });
+}
+
+/**
+ * Delete a project for good: its scenes, takes and reference library go with
+ * it (the database cascades). Billing records stay; generation history keeps
+ * the row with no project. Stored video files are left for the admin orphan
+ * report rather than removed here. Only the owner can delete, never while a
+ * picture or video is still being made (that would charge for nothing).
+ */
+export async function DELETE(request, { params }) {
+  const { user, error } = await guard(request);
+  if (error) return error;
+  const { id } = await params;
+  if (!UUID_RE.test(id || '')) return safeError('Invalid project id.', 400);
+  if (!(await ownedProject(id, user, false, 'write'))) return safeError('Project not found.', 404);
+
+  const body = await request.json().catch(() => ({}));
+  if (body.confirm !== true) return safeError('Confirm that this project should be deleted.', 400);
+
+  const running = await selectRows(
+    'generation_requests',
+    { project_id: `eq.${id}`, status: 'in.(queued,running)', limit: 1 },
+    'id'
+  );
+  const generating = await selectRows('scenes', { project_id: `eq.${id}`, status: 'eq.generating', limit: 1 }, 'id');
+  if (running.length || generating.length) {
+    return safeError('Something is still being made in this project. Delete it once that finishes.', 409);
+  }
+
+  const removed = await deleteRows('projects', { id: `eq.${id}`, owner_id: `eq.${user.id}` });
+  if (!removed.ok) return safeError('Project could not be deleted.', 500);
+  return Response.json({ deleted: id });
 }

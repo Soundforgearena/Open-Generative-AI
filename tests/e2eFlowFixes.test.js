@@ -12,7 +12,7 @@ test('free download never depends on the paid quote', () => {
 
 test('Escape closes open windows', () => {
   const i = studio.indexOf("if (e.key === 'Escape') {");
-  const guard = studio.indexOf("if (loadState !== 'ready' || genDialog || deleteDialog || exportState.open) return;");
+  const guard = studio.indexOf("if (loadState !== 'ready' || genDialog || deleteDialog || projectDelete || exportState.open) return;");
   assert.ok(i > 0 && i < guard);
 });
 
