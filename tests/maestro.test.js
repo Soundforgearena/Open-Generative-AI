@@ -248,3 +248,54 @@ test('CINEX ZERO renders a real MP4 locally with zero external calls', { skip: !
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+// ------------------------------------------------------------ cloud dialogue (AI Director)
+
+test('AI Director dialogue: input, normalisation and merge keep the plan safe', async () => {
+  const { maestroDialogueInput, normalizeMaestroDialogue, applyDirectorDialogue, MAX_LINE_CHARS } = await import('../lib/maestro/director-dialogue.js');
+  const plan = planProduction({ premise: PREMISE, cast: CAST, episodes: 2, episodeSeconds: 75 });
+  const input = maestroDialogueInput(plan, 2);
+  assert.equal(input.episode.number, 2);
+  assert.ok(input.avoid_lines.length > 0, 'earlier episode lines are sent so they are not repeated');
+  assert.equal(maestroDialogueInput(plan, 9), null);
+  const sc = plan.episodes[1].scenes[0];
+  const [a, b] = sc.characters;
+  const raw = {
+    scenes: [
+      { id: sc.id, lines: [
+        { speaker: a, text: 'Brand new opener?', expression: 'surprised', pose: 'shrug' },
+        { speaker: 'intruder', text: 'I am not in this scene.', expression: 'happy', pose: 'talk' },
+        { speaker: b, text: 'x'.repeat(500), expression: 'bogus', pose: 'walk' },
+      ] },
+      { id: 'not-a-scene', lines: [{ speaker: a, text: 'Ignored' }, { speaker: b, text: 'Ignored' }] },
+    ],
+  };
+  const n = normalizeMaestroDialogue(raw, plan, 2);
+  assert.deepEqual(Object.keys(n.scenes), [sc.id]);
+  assert.equal(n.scenes[sc.id].length, 2);
+  assert.equal(n.scenes[sc.id][1].text.length, MAX_LINE_CHARS);
+  assert.equal(n.scenes[sc.id][1].expression, 'neutral');
+  assert.equal(n.scenes[sc.id][1].pose, 'talk');
+  assert.equal(normalizeMaestroDialogue({ scenes: 'nope' }, plan, 2), null);
+  const next = applyDirectorDialogue(plan, n);
+  const merged = next.episodes[1].scenes[0];
+  assert.equal(merged.lines[0].text, 'Brand new opener?');
+  assert.equal(merged.dialogue_source, 'ai-director');
+  assert.ok(merged.shots.some((s) => s.lines.some((l) => l.text === 'Brand new opener?')));
+  assert.equal(merged.shots[0].framing, 'wide');
+  assert.notDeepEqual(plan.episodes[1].scenes[0].lines, merged.lines, 'original plan is not mutated');
+  const { buildBible, verifyContinuity } = await import('../lib/maestro/production-bible.js');
+  assert.deepEqual(verifyContinuity(buildBible(next), next), []);
+});
+
+test('the maestro_dialogue Director price keeps the platform margin', async () => {
+  const { DIRECTOR_TOKEN_BUDGET, DIRECTOR_MARGIN_BPS, maxDirectorCredits, tokenCostCents, typicalDirectorCredits } = await import('../lib/billing/director-pricing.js');
+  const b = DIRECTOR_TOKEN_BUDGET.maestro_dialogue;
+  assert.ok(b);
+  for (const model of ['gpt-6.2-sol', 'gpt-6.1-terra', 'unknown-model']) {
+    const worst = tokenCostCents(model, { inputTokens: b.input, outputTokens: b.output });
+    const max = maxDirectorCredits('maestro_dialogue', model);
+    assert.ok(max * NET_CENTS_PER_CREDIT * (1 - DIRECTOR_MARGIN_BPS / 10000) >= worst - 1e-6, model);
+    assert.ok(typicalDirectorCredits('maestro_dialogue', model) <= max);
+  }
+});

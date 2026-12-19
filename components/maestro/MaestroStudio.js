@@ -14,6 +14,11 @@ import { frameSvg } from '@/lib/maestro/toon/frame';
 import { recordEvent, normalizeMemory, levelFor } from '@/lib/maestro/skill-memory';
 import { COURSES, gradeLesson, academyProgress } from '@/lib/maestro/academy';
 import { quoteProduction, checkSpend } from '@/lib/maestro/pricing';
+import { applyDirectorDialogue, maestroDialogueInput, normalizeMaestroDialogue } from '@/lib/maestro/director-dialogue';
+import { getDirectorPricing, requestMaestroDialogue } from '@/lib/cinexvideo-client';
+
+// Paid cloud dialogue is offered only where the server mode is switched on.
+const directorDialogueEnabled = process.env.NEXT_PUBLIC_CINEX_MAESTRO_DIRECTOR === 'on';
 
 const MEMORY_KEY = 'cinex.maestro.memory.v1';
 const DRAFT_KEY = 'cinex.maestro.draft.v1';
@@ -111,7 +116,7 @@ export default function MaestroStudio() {
       <p className="maestro-level">
         {levelFor(memory.xp).title} · {memory.xp} XP · Academy {academyProgress(memory).percent}%
       </p>
-      {tab === 'showrunner' && <ShowrunnerPanel input={input} setInput={setInput} plan={plan} makePlan={makePlan} feedback={feedback} record={record} />}
+      {tab === 'showrunner' && <ShowrunnerPanel input={input} setInput={setInput} plan={plan} setPlan={setPlan} makePlan={makePlan} feedback={feedback} record={record} />}
       {tab === 'bible' && plan && <BiblePanel plan={plan} />}
       {tab === 'toon' && plan && <ToonPanel plan={plan} />}
       {tab === 'academy' && plan && <AcademyPanel plan={plan} memory={memory} record={record} />}
@@ -120,7 +125,7 @@ export default function MaestroStudio() {
   );
 }
 
-function ShowrunnerPanel({ input, setInput, plan, makePlan, feedback, record }) {
+function ShowrunnerPanel({ input, setInput, plan, setPlan, makePlan, feedback, record }) {
   const setCast = (i, key, value) => setInput((s) => ({ ...s, cast: s.cast.map((c, j) => (j === i ? { ...c, [key]: value } : c)) }));
   return (
     <section className="maestro-panel">
@@ -198,6 +203,7 @@ function ShowrunnerPanel({ input, setInput, plan, makePlan, feedback, record }) 
               <h3>
                 Episode {ep.number}: {ep.title} <span className="maestro-muted">~{Math.round(ep.estimated_seconds)}s</span>
               </h3>
+              {directorDialogueEnabled && <DirectorDialogue plan={plan} episode={ep} input={input} setPlan={setPlan} />}
               {ep.scenes.map((sc) => (
                 <div key={sc.id} className="maestro-scene">
                   <p>
@@ -219,6 +225,51 @@ function ShowrunnerPanel({ input, setInput, plan, makePlan, feedback, record }) 
         </div>
       )}
     </section>
+  );
+}
+
+function DirectorDialogue({ plan, episode, input, setPlan }) {
+  const [state, setState] = useState({ step: 'idle' });
+  const creatorText = [input.premise, ...input.cast.map((c) => `${c.name} (${c.role})`)].join('\n');
+  const quote = async () => {
+    setState({ step: 'pricing' });
+    try {
+      const prices = await getDirectorPricing();
+      const price = prices?.maestro_dialogue;
+      if (!price) return setState({ step: 'error', message: 'Fresh dialogue is not available right now.' });
+      setState({ step: 'confirm', price });
+    } catch (e) {
+      setState({ step: 'error', message: e.status === 401 ? 'Sign in to use the AI Director.' : e.message });
+    }
+  };
+  const run = async () => {
+    setState((s) => ({ ...s, step: 'working' }));
+    try {
+      const raw = await requestMaestroDialogue(plan.id, episode.number, creatorText, maestroDialogueInput(plan, episode.number));
+      const normalized = normalizeMaestroDialogue(raw, plan, episode.number);
+      if (!normalized) return setState({ step: 'error', message: 'The Director answer could not be used. Nothing in your plan changed.' });
+      setPlan(applyDirectorDialogue(plan, normalized));
+      setState({ step: 'done', scenes: Object.keys(normalized.scenes).length });
+    } catch (e) {
+      setState({ step: 'error', message: e.message });
+    }
+  };
+  if (state.step === 'confirm') {
+    return (
+      <p className="maestro-row">
+        <button type="button" className="maestro-primary" onClick={run}>Write fresh dialogue (up to {state.price.max_credits} credits, usually {state.price.typical_credits})</button>
+        <button type="button" onClick={() => setState({ step: 'idle' })}>Cancel</button>
+      </p>
+    );
+  }
+  return (
+    <p className="maestro-row">
+      <button type="button" disabled={state.step === 'pricing' || state.step === 'working'} onClick={quote}>
+        {state.step === 'working' ? 'The AI Director is writing…' : 'Fresh dialogue from the AI Director (paid, price shown first)'}
+      </button>
+      {state.step === 'done' && <span className="maestro-muted">New lines in {state.scenes} scene(s).</span>}
+      {state.step === 'error' && <span className="maestro-muted">{state.message}</span>}
+    </p>
   );
 }
 

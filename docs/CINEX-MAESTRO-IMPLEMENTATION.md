@@ -57,8 +57,13 @@ Audited `main` at `14a62bb` (2026-12-19). Findings that shaped the design:
 | Continuity | `lib/continuity/*`, `lib/director/series.js` (bible, `lockCharacters`), PR 132 hand-off frames | Text character cards for AI models | Maestro adds a *visual* bible with hashed rigs; existing continuity untouched. |
 | Runtime | `Dockerfile` (node 22 bookworm, ffmpeg, python whisper) | ffmpeg already present in production image; sharp ships with Next | CINEX ZERO needs no new production dependency. espeak-ng is optional. |
 
-Result of the change: **only new files were added**. No existing file, table, price,
-migration or environment variable was modified (verify with `git diff --stat main...`).
+Result of the first commit: **only new files were added**. Later commits make three small,
+flag-gated edits to shared files (owner chose the Maestro-only staging service and said
+"Proceed" on 2026-12-19):
+
+- `Dockerfile`: declares the `NEXT_PUBLIC_CINEX_MAESTRO` build arg (unset in production, so no change there).
+- `lib/billing/director-pricing.js`: adds a `maestro_dialogue` token budget; no existing kind's price changes.
+- `app/api/director/route.js` + `lib/cinexvideo-client.js`: a new `mode: 'maestro_dialogue'` that returns 404 unless `CINEX_MAESTRO_DIRECTOR=on`; existing modes untouched.
 
 ## 3. Architecture decisions
 
@@ -86,6 +91,7 @@ migration or environment variable was modified (verify with `git diff --stat mai
 | Visual Production Bible | `lib/maestro/production-bible.js` | Done (v1): locked assets, sets, palette, rules, continuity verifier, one-page sheet | Test 18; `production-bible.png` |
 | CINEX ZERO renderer | `lib/maestro/zero/{render,audio}.js`, `scripts/cinex-zero.mjs` | Done (v1): voices → retimed shots → score + ducked mix → frames → H.264/AAC MP4 + manifest with metering | Test 20 (real MP4); demo footage |
 | Cloud / hybrid pricing + safeguards | `lib/maestro/pricing.js` | **Proposal** (not wired to billing) | Tests 15–17 |
+| Cloud dialogue via the AI Director | `lib/maestro/director-dialogue.js`, `/api/director` mode `maestro_dialogue`, Showrunner button | Done in code, **off** (`CINEX_MAESTRO_DIRECTOR=on` + `NEXT_PUBLIC_CINEX_MAESTRO_DIRECTOR=on`). Uses the existing reserve → settle → release path, moderation of the creator's text, idempotent replay. Live OpenAI call **unverified** | Tests 21–22 |
 | Maestro page | `app/maestro/*`, `components/maestro/MaestroStudio.js` | Done behind flag: Showrunner, Bible, Toon Studio player, Academy, ZERO & pricing | Browser run (section 6) |
 
 ## 5. Pricing proposal (for owner + ChatGPT review — not live)
@@ -119,18 +125,21 @@ Reproduce: `node scripts/cinex-zero.mjs --premise "A bike courier discovers the 
 
 ## 7. Blockers, gaps and honest limits
 
-1. **Staging deployment: blocked on an owner decision.** There is no staging environment.
-   A Railway staging environment would copy production variables (live Stripe keys, prod
-   Supabase). Safe options: (a) Railway `staging` environment with Stripe test keys and a
-   Supabase branch, or (b) a separate Railway service with only `NEXT_PUBLIC_CINEX_MAESTRO=on`
-   and no billing variables (Maestro needs none). Claude recommends (b).
+1. **Staging (owner chose option b, 2026-12-19):** Railway service `maestro-staging`
+   (`b4f02d6a-…`) in project sparkling-vibrancy, deploying branch `claude/project-thread-ust7kd`,
+   with one variable only (`NEXT_PUBLIC_CINEX_MAESTRO=on`): no Stripe, Supabase, OpenAI,
+   MUAPI or R2 settings. URL: https://maestro-staging-production-d19de6b8.up.railway.app/maestro.
+   Sign-in, credits and the paid Director cannot work there by design.
 2. **Migration not applied.** `maestro_skill_memory` needs owner approval for prod; until then
    the memory API stays off and memory is per device.
 3. **Directive text missing** (section 0); some directive items may not be covered.
 4. Local Showrunner is template-based: good structure and continuity, limited line variety.
    Series beyond 2–3 episodes or episodes over ~120 s start replaying exchanges; the
-   writers' room flags this (`fresh`). Fix: route dialogue through the existing Director
-   (`toDirectorBrief`) in cloud/hybrid mode — not yet wired into `/api/director`.
+   writers' room flags this (`fresh`). Cloud fix is built (AI Director writes fresh
+   dialogue per episode, earlier lines sent as "avoid") but switched off and not yet run
+   against the live Director: it needs OpenAI + Supabase, which the staging service
+   deliberately does not have. First live test should be one paid call on the owner's
+   at-cost admin account after merge, with the flag on.
 5. No visual rig editor yet (rigs are generated or edited as JSON); no in-browser MP4 export
    (the browser previews; MP4 renders via the local CLI).
 6. espeak-ng is not in the production Docker image (only matters for server-side rendering,
