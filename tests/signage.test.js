@@ -148,11 +148,12 @@ test('the lettering fix is quoted up front and charged only when it runs', async
   const { LETTERING_FIX_CREDITS } = await import('../lib/music/likeness.js');
   assert.equal(LETTERING_FIX_CREDITS, 5);
   const job = read('lib/generation/still-job.js');
-  assert.match(job, /lettering_fix_credits: LETTERING_FIX_CREDITS/);
-  assert.match(job, /max_credits: q\.credits \+ LETTERING_FIX_CREDITS/);
+  // Customers pay LETTERING_FIX_CREDITS; super admins pay its cost (lib/generation/lettering-fix.js).
+  assert.match(job, /lettering_fix_credits: fixCredits\(atCost\)/);
+  assert.match(job, /max_credits: q\.credits \+ fixCredits\(atCost\)/);
   assert.match(job, /Number\(body\.confirmed_max_credits\) < maxCredits/);
   assert.match(job, /p_max_reservation_credits: maxCredits/);
-  assert.match(job, /const charged = q\.credits \+ \(letteringFixed \? LETTERING_FIX_CREDITS : 0\)/);
+  assert.match(job, /const charged = q\.credits \+ \(letteringFixed \? fixCredits\(atCost\) : 0\)/);
   assert.match(job, /p_settled_credits: charged/);
   // Revenue is recognized from credits_reserved, which ends as the real charge.
   assert.match(job, /credits_reserved: q\.credits,/);
