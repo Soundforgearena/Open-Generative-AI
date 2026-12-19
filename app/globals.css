@@ -1193,6 +1193,51 @@ button {
   text-decoration: none;
 }
 
+.cinex-dashboard-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.cinex-dashboard-delete {
+  padding: 0 14px;
+  min-height: 44px;
+  border: 1px solid rgba(255, 155, 155, 0.32);
+  border-radius: 7px;
+  color: #ffb3b3;
+  background: transparent;
+  font: inherit;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+
+.cinex-dashboard-delete:hover:not(:disabled),
+.cinex-dashboard-delete:focus-visible {
+  border-color: #ff9b9b;
+  background: rgba(122, 36, 36, 0.28);
+}
+
+.cinex-dashboard-delete.is-confirm {
+  color: #ffd9d9;
+  background: #3a1414;
+  border-color: #7a2424;
+}
+
+.cinex-dashboard-confirm {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--cinex-muted);
+  font-size: 0.88rem;
+}
+
+.cinex-dashboard-confirm span {
+  flex: 1 1 220px;
+}
+
 .cinex-dashboard-draft:hover,
 .cinex-dashboard-draft:focus-visible {
   border-color: var(--cinex-gold);

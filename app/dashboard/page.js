@@ -4,7 +4,8 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import CinexRoutePage from '@/components/CinexRoutePage';
-import { listProjects } from '@/lib/cinexvideo-client';
+import { deleteProject, listProjects } from '@/lib/cinexvideo-client';
+import { clearJournal } from '@/lib/studio/draft-journal';
 import { getSupabaseBrowserClient } from '@/lib/supabase-browser';
 import { demoModeEnabled } from '@/lib/demo-mode';
 import { listDemoProjects, resetDemoProjects } from '@/lib/demo-project-store';
@@ -14,6 +15,9 @@ export default function DashboardPage() {
   const [drafts, setDrafts] = useState([]);
   const [checking, setChecking] = useState(true);
   const [error, setError] = useState('');
+  // Project waiting on "Delete for good?" and the one being deleted now.
+  const [confirmId, setConfirmId] = useState('');
+  const [deletingId, setDeletingId] = useState('');
 
   useEffect(() => {
     async function loadDashboard() {
@@ -61,6 +65,22 @@ export default function DashboardPage() {
     setDrafts([]);
   }
 
+  async function removeProject(id) {
+    if (deletingId) return;
+    setDeletingId(id);
+    setError('');
+    try {
+      await deleteProject(id);
+      clearJournal(id);
+      setDrafts((cur) => cur.filter((draft) => draft.id !== id));
+      setConfirmId('');
+    } catch (deleteError) {
+      setError(deleteError.message || 'That project could not be deleted. Please retry.');
+    } finally {
+      setDeletingId('');
+    }
+  }
+
   return (
     <CinexRoutePage
       eyebrow="Creator dashboard"
@@ -83,13 +103,26 @@ export default function DashboardPage() {
         {drafts.length ? (
           <div className="cinex-dashboard-list">
             {drafts.map((draft) => (
-              <Link key={draft.id || draft.key} href={draft.production ? `/studio?project=${encodeURIComponent(draft.id)}` : `/create/project/${draft.id}`} className="cinex-dashboard-draft">
-                <strong>{draft.title || 'Untitled project'}</strong>
-                <span>
-                  {draft.status || 'Draft'} · {draft.sourceType || draft.mode}
-                  {draft.production ? '' : ` · ${draft.duration} seconds`}
-                </span>
-              </Link>
+              <div key={draft.id || draft.key} className="cinex-dashboard-row">
+                <Link href={draft.production ? `/studio?project=${encodeURIComponent(draft.id)}` : `/create/project/${draft.id}`} className="cinex-dashboard-draft">
+                  <strong>{draft.title || 'Untitled project'}</strong>
+                  <span>
+                    {draft.status || 'Draft'} · {draft.sourceType || draft.mode}
+                    {draft.production ? '' : ` · ${draft.duration} seconds`}
+                  </span>
+                </Link>
+                {draft.production && (confirmId === draft.id ? (
+                  <div className="cinex-dashboard-confirm" role="group" aria-label={`Delete ${draft.title || 'Untitled project'}`}>
+                    <span>Delete it and all its scenes and videos for good? Credits spent are not refunded.</span>
+                    <button type="button" className="cinex-dashboard-delete is-confirm" disabled={deletingId === draft.id} onClick={() => removeProject(draft.id)}>
+                      {deletingId === draft.id ? 'Deleting...' : 'Delete for good'}
+                    </button>
+                    <button type="button" className="cinex-auth-secondary" disabled={deletingId === draft.id} onClick={() => setConfirmId('')}>Keep it</button>
+                  </div>
+                ) : (
+                  <button type="button" className="cinex-dashboard-delete" aria-label={`Delete ${draft.title || 'Untitled project'}`} onClick={() => setConfirmId(draft.id)}>Delete</button>
+                ))}
+              </div>
             ))}
           </div>
         ) : (
