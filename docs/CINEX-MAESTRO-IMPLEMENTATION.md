@@ -130,6 +130,8 @@ Reproduce: `node scripts/cinex-zero.mjs --premise "A bike courier discovers the 
    with one variable only (`NEXT_PUBLIC_CINEX_MAESTRO=on`): no Stripe, Supabase, OpenAI,
    MUAPI or R2 settings. URL: https://maestro-staging-production-d19de6b8.up.railway.app/maestro.
    Sign-in, credits and the paid Director cannot work there by design.
+   Verified 2026-12-19 23:25Z on commit ef0a1a9: all five tabs load and work in headless
+   Chromium with no console errors; Toon Studio played; Academy grading and quotes work.
 2. **Migration not applied.** `maestro_skill_memory` needs owner approval for prod; until then
    the memory API stays off and memory is per device.
 3. **Directive text missing** (section 0); some directive items may not be covered.
