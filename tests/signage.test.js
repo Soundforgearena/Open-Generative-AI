@@ -146,7 +146,7 @@ test('when only the writing is wrong, the frame itself is edited to fix the lett
 
 test('the lettering fix is quoted up front and charged only when it runs', async () => {
   const { LETTERING_FIX_CREDITS } = await import('../lib/music/likeness.js');
-  assert.equal(LETTERING_FIX_CREDITS, 5);
+  assert.equal(LETTERING_FIX_CREDITS, 12);
   const job = read('lib/generation/still-job.js');
   // Customers pay LETTERING_FIX_CREDITS; super admins pay its cost (lib/generation/lettering-fix.js).
   assert.match(job, /lettering_fix_credits: fixCredits\(atCost\)/);
