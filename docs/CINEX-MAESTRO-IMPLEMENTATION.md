@@ -39,7 +39,7 @@ so gaps between it and section 4 below can be reconciled line by line.
 
 | Workstream | Owner | Branch | Status |
 | --- | --- | --- | --- |
-| Maestro core libraries, Toon Studio, CINEX ZERO renderer, Maestro page | Claude | `claude/project-thread-ust7kd` | PR open, awaiting review |
+| Maestro core libraries, Toon Studio, CINEX ZERO renderer, Maestro page | Claude | `claude/project-thread-ust7kd` | PR 137 open, awaiting review |
 | Directive reconciliation, architecture/pricing/security review | ChatGPT | — | Waiting for request |
 | Staging environment | Owner decision | — | Blocked (see section 7) |
 
@@ -141,4 +141,4 @@ Reproduce: `node scripts/cinex-zero.mjs --premise "A bike courier discovers the 
 
 | Date (UTC) | Branch | Commit | What | Deployed |
 | --- | --- | --- | --- | --- |
-| 2026-12-19 | `claude/project-thread-ust7kd` | see PR | Maestro v1: libraries, renderer, page, tests, migration (unapplied), this tracker | No |
+| 2026-12-19 | `claude/project-thread-ust7kd` | 1de2f3f ([PR 137](https://github.com/Soundforgearena/Open-Generative-AI/pull/137)) | Maestro v1: libraries, renderer, page, tests, migration (unapplied), this tracker | No |
