@@ -50,7 +50,9 @@ test('a new video replaces the old one in the scene and the finished episode', (
 test('every finished scene can be remade, and an old download is flagged as out of date', () => {
   const s = read('components/studio/Studio.js');
   assert.match(s, /async function remakePicture\(id\)/);
-  assert.match(s, /extra: \['Remake this scene', \(\) => remakePicture\(scene\.id\)\]/);
+  // Music videos remake; episodes get a priced redo (one price, one confirmation).
+  assert.match(s, /\['Redo this scene', \(\) => openRedo\(scene\.id\)\] : \['Remake this scene', \(\) => remakePicture\(scene\.id\)\]/);
+  assert.match(s, /extra: redoThis/);
   assert.match(s, /const finalCutStale = /);
   assert.match(s, /<dt>Video quality<\/dt>/);
   assert.doesNotMatch(s, /then press Generate\./);

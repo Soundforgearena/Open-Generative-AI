@@ -7,7 +7,7 @@ import { Icon, Logo } from './StudioIcons';
 import StudioDirector from './StudioDirector';
 import FacesPanel, { isFace } from './FacesPanel';
 import { runSummary } from '@/lib/studio/run-summary';
-import { handoffStale, isHandoff } from '@/lib/continuity/handoff-rules';
+import { flowsOn, handoffStale, isHandoff } from '@/lib/continuity/handoff-rules';
 import SongSync from './SongSync';
 import { LIP_SYNC_ESTIMATE_MS, STILL_ESTIMATE_MS, VIDEO_ESTIMATE_MS, batchProgress, runEstimate, sceneProgress } from '@/lib/studio/batch-progress';
 import { clearRun, loadRun, newRun, runKey, saveRun } from '@/lib/studio/saved-run';
@@ -302,6 +302,8 @@ function StudioWorkspace() {
   const [menu, setMenu] = useState('');
   const [modelKey, setModelKey] = useState('');
   const [genDialog, setGenDialog] = useState(null);
+  // Paid redo of finished scenes (one price, one confirmation).
+  const [redoDialog, setRedoDialog] = useState(null);
   // Content checks: blocked scenes wait here with a safe alternative to accept.
   const [blocks, setBlocks] = useState([]);
   const [blockDraft, setBlockDraft] = useState('');
@@ -1418,6 +1420,61 @@ function StudioWorkspace() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openAfter, scene?.id, scene?.keyframe_approved, genDialog]);
 
+  /**
+   * Redo, always the creator's choice and always priced up front: this scene
+   * gets a new picture and video, and in an episode the scene after it gets a
+   * new video too when it starts where this one ends (so they still join).
+   * `whole`: every scene of the episode again. One price, one confirmation.
+   */
+  async function openRedo(targetId, { whole = false } = {}) {
+    if (genLock.current || demoModeEnabled) { if (demoModeEnabled) setToast('Demo mode: redo needs real generated scenes.'); return; }
+    const at = scenes.findIndex((x) => x.id === targetId);
+    if (!whole && at < 0) return;
+    const isCurrent = guardRef.current.capture();
+    await flush();
+    if (!isCurrent()) return;
+    const episode = project?.lane !== 'music_video';
+    const next = scenes[at + 1];
+    const follows = !whole && episode && next && flowsOn(next.shot_direction) && madeVideo(next);
+    const repaint = whole ? scenes.map((x) => x.id) : [targetId];
+    const ids = whole ? repaint : follows ? [targetId, next.id] : [targetId];
+    setGenState('quoting');
+    try {
+      const parts = {};
+      const lines = [];
+      for (const id of ids) {
+        const s = scenes.find((x) => x.id === id);
+        if (repaint.includes(id)) {
+          const q = await quoteScene({ ...s, keyframe_approved: false });
+          const then = q.then || { video: 0, lip: 0, total: 0 };
+          parts[id] = { still: q.still, video: then.video, lip: then.lip };
+          lines.push({ id, title: s.title, n: scenes.indexOf(s) + 1, what: q.still ? 'new picture and video' : 'new video', credits: q.still + then.total });
+        } else {
+          const q = await quoteScene({ ...s, keyframe_approved: true });
+          parts[id] = { video: q.video, lip: q.lip };
+          lines.push({ id, title: s.title, n: scenes.indexOf(s) + 1, what: 'new video, so it still starts where the redone scene ends', credits: q.total });
+        }
+      }
+      if (!isCurrent()) return;
+      const total = Object.values(parts).reduce((t, p) => t + (p.still || 0) + (p.video || 0) + (p.lip || 0), 0);
+      setRedoDialog({ whole, ids, repaint, parts, lines, total, title: whole ? 'Redo the whole episode?' : `Redo scene ${at + 1}?` });
+    } catch (error) {
+      if (isCurrent()) setToast(error.message || 'The redo price could not be calculated.');
+    } finally {
+      if (isCurrent()) setGenState('idle');
+    }
+  }
+
+  async function confirmRedo() {
+    const d = redoDialog;
+    if (!d || genLock.current) return;
+    if (credits !== null && d.total > credits) { setToast(`You need ${d.total} credits and have ${credits}. Add credits from Account and billing.`); return; }
+    setRedoDialog(null);
+    const run = newRun({ projectId: project.id, step: 'full', ids: d.ids, parts: d.parts, repaint: d.repaint });
+    saveRun(run);
+    await runBatch(run);
+  }
+
   async function openGenerate() {
     if (!scene || !videoOption) { setToast('No video model is available right now.'); return; }
     if (!scene.prompt?.trim()) {
@@ -1440,7 +1497,10 @@ function StudioWorkspace() {
       // "All" covers every scene at the same step as this one.
       const same = quotes.filter(([, q]) => q.step === step);
       setGenDialog({
-        scope: 'scene', step, byScene, parts, total: byScene[scene.id],
+        // Episodes (Simple view): "Make my episode", one price for every
+        // scene not made yet, is the default choice.
+        scope: project?.lane !== 'music_video' && !advanced && !readReviewEach() && (fullPlan(quotes)?.ids.length || 0) > 1 ? 'all' : 'scene',
+        step, byScene, parts, total: byScene[scene.id],
         plan: parts[scene.id].plan,
         all: {
           ids: same.map(([id]) => id),
@@ -1628,7 +1688,7 @@ function StudioWorkspace() {
         const s = scenesRef.current.find((x) => x.id === id);
         if (!s) { finishItem(id); continue; }
         const part = run.parts[id] || { video: 0, lip: 0 };
-        const needsPicture = run.step === 'full' && !s.keyframe_approved;
+        const needsPicture = run.step === 'full' && (!s.keyframe_approved || (run.repaint || []).includes(id));
         track(s, VIDEO_ESTIMATE_MS + (part.lip > 0 ? LIP_SYNC_ESTIMATE_MS : 0) + (needsPicture ? STILL_ESTIMATE_MS : 0));
         let phase = run.current?.id === id ? run.current.phase : needsPicture ? 'still' : 'video';
         if (phase === 'still') {
@@ -2029,6 +2089,8 @@ function StudioWorkspace() {
   const busyNow = generating || genState === 'quoting' || readOnly;
   const nextUnmade = scenes.find((s, i) => i > index && stepOf(s) !== 'done') || scenes.find((s) => stepOf(s) !== 'done' && s.id !== scene?.id);
   const writeIt = () => { setPromptOpen(true); setDirectorOpen(true); };
+  // Episodes: a finished scene is paid for. Changing it is a priced redo.
+  const redoThis = project?.lane !== 'music_video' ? ['Redo this scene', () => openRedo(scene.id)] : ['Remake this scene', () => remakePicture(scene.id)];
   const guide = {
     describe: { title: `Step 1 · Describe scene ${index + 1}`, body: 'Say what happens in plain words: who is there, where they are and what they do. Or let the Director write it for you.', primary: ['Write it for me', writeIt], secondary: ['I\'ll write it myself', () => { setPromptOpen(true); window.setTimeout(() => document.getElementById('sx-prompt-input')?.focus(), 0); }] },
     picture: { title: 'Step 2 · Make a preview picture', body: 'First you get one picture of this scene. It costs much less than video, so you can check the faces and the framing first. You always see the price before anything is charged.', primary: ['Make a preview picture', openGenerate] },
@@ -2037,11 +2099,11 @@ function StudioWorkspace() {
     working: { title: `Making scene ${index + 1}...`, body: 'This usually takes a minute or two. You can work on other scenes while you wait.' },
     done: scenesDone === scenes.length
       ? (finishStep === 'lock'
-        ? { title: 'Step 1 of 3 · Lock in your scenes', body: `Every scene is made. Lock them in so the finished video uses the newest take of all ${scenes.length} scenes in your timeline${project?.lock?.unlocked?.length ? ` (${project.lock.unlocked.length} not locked yet)` : ''}. It's free.`, primary: [locking ? 'Locking in...' : 'Lock in all scenes', lockAll], extra: ['Remake this scene', () => remakePicture(scene.id)] }
+        ? { title: 'Step 1 of 3 · Lock in your scenes', body: `Every scene is made. Lock them in so the finished video uses the newest take of all ${scenes.length} scenes in your timeline${project?.lock?.unlocked?.length ? ` (${project.lock.unlocked.length} not locked yet)` : ''}. It's free.`, primary: [locking ? 'Locking in...' : 'Lock in all scenes', lockAll], extra: redoThis }
         : finishStep === 'watch'
-          ? { title: 'Step 2 of 3 · Watch your video', body: `All ${scenes.length} scenes are locked in. Watch it from start to finish, then download it.`, primary: ['Watch my video', () => watchFull()], secondary: ['Rebuild with latest scenes', rebuildVideo], extra: ['Remake this scene', () => remakePicture(scene.id)] }
-          : { title: 'Step 3 of 3 · Download your video', body: `All ${scenes.length} scenes are locked in and you've watched this cut. Download it to your device.`, primary: [exportBusy ? 'Rendering...' : 'Download my video', openExport], secondary: ['Rebuild with latest scenes', rebuildVideo], extra: ['Remake this scene', () => remakePicture(scene.id)] })
-      : { title: `Scene ${index + 1} is done`, body: `${scenesDone} of ${scenes.length} scenes are made. Keep going with the next one.`, primary: nextUnmade ? ['Go to the next scene', () => selectScene(nextUnmade.id)] : null, secondary: ['Watch this scene', togglePlay], extra: ['Remake this scene', () => remakePicture(scene.id)] },
+          ? { title: 'Step 2 of 3 · Watch your video', body: `All ${scenes.length} scenes are locked in. Watch it from start to finish, then download it.`, primary: ['Watch my video', () => watchFull()], secondary: ['Rebuild with latest scenes', rebuildVideo], extra: redoThis }
+          : { title: 'Step 3 of 3 · Download your video', body: `All ${scenes.length} scenes are locked in and you've watched this cut. Download it to your device.`, primary: [exportBusy ? 'Rendering...' : 'Download my video', openExport], secondary: ['Rebuild with latest scenes', rebuildVideo], extra: redoThis })
+      : { title: `Scene ${index + 1} is done`, body: `${scenesDone} of ${scenes.length} scenes are made.${project?.lane !== 'music_video' ? ' This scene is paid for: refreshing or coming back never charges again.' : ''} Keep going with the next one.`, primary: nextUnmade ? ['Go to the next scene', () => selectScene(nextUnmade.id)] : null, secondary: ['Watch this scene', togglePlay], extra: redoThis },
     none: { title: 'Add a scene to begin', body: 'Your video is made of short scenes.', primary: ['Add a scene', () => addScene({})] },
   }[nextStep];
 
@@ -2271,6 +2333,9 @@ function StudioWorkspace() {
                     {guide.extra && <button type="button" className="sx-link-btn" onClick={guide.extra[1]} disabled={busyNow} title="Make a new picture for this scene, then a new video. Your current video is kept until the new one is ready.">{guide.extra[0]}</button>}
                     {nextStep === 'done' && project.lane !== 'music_video' && scene && (scene.versions || []).some((v) => v.output_url) && (
                       <button type="button" className="sx-link-btn" onClick={() => openSceneExport(scene)} disabled={busyNow || exportBusy} title="Download just this scene to post on its own. It picks up exactly where the scene before it ends.">Download this scene</button>
+                    )}
+                    {nextStep === 'done' && project.lane !== 'music_video' && scenesDone === scenes.length && scenes.length > 1 && (
+                      <button type="button" className="sx-link-btn" onClick={() => openRedo(scene.id, { whole: true })} disabled={busyNow} title="Make every scene of this episode again, for one price shown first.">Redo whole episode</button>
                     )}
                   </div>
                 )}
@@ -2672,6 +2737,7 @@ function StudioWorkspace() {
                       {h === 'issue' && <Icon.Warning className="sx-tile-flag is-issue" />}
                       {h === 'good' && <i className="sx-tile-flag sx-dot is-good" />}
                       {h === 'pending' && <i className="sx-tile-flag sx-dot is-pending" />}
+                      {stepOf(s) === 'done' && <span className="sx-tile-paid" title="Paid for. Refreshing or coming back never charges again.">Paid</span>}
                     </span>
                     <span className="sx-tile-cap">
                       <b>{s.position}</b><strong>{s.title}</strong><span className="sx-tile-dur">{formatClock(s.duration_seconds)}</span>
@@ -2739,12 +2805,38 @@ function StudioWorkspace() {
         </div>
       )}
 
+      {/* --------------------------------------------------- redo dialog */}
+      {redoDialog && (
+        <div className="sx-backdrop" role="presentation" onClick={() => setRedoDialog(null)}>
+          <section className="sx-dialog" role="dialog" aria-modal="true" aria-labelledby="sx-redo-title" onClick={(e) => e.stopPropagation()}>
+            <p className="sx-kicker">Redo</p>
+            <h2 id="sx-redo-title">{redoDialog.title}</h2>
+            <p className="sx-hint">{redoDialog.whole
+              ? 'Every scene is made again, in order, so they still flow into each other. Your current videos stay until the new ones are ready.'
+              : 'Your current video stays until the new one is ready. This is the only thing you pay for again: everything else in this episode is already paid.'}</p>
+            <dl className="sx-dl">
+              {redoDialog.lines.map((l) => (
+                <div key={l.id}><dt>Scene {l.n}</dt><dd>{l.what} · {l.credits} credits</dd></div>
+              ))}
+              <div><dt>Total</dt><dd><strong>{redoDialog.total} credits</strong>{atCost ? ' (at cost)' : ''}</dd></div>
+              <div><dt>Your balance</dt><dd>{credits ?? '—'} credits</dd></div>
+            </dl>
+            <div className="sx-dialog-actions">
+              <button type="button" className="sx-btn sx-btn-ghost" onClick={() => setRedoDialog(null)}>Cancel</button>
+              <button type="button" className="sx-btn sx-btn-gold" onClick={confirmRedo} disabled={genState === 'running'}>Redo for {redoDialog.total} credits</button>
+            </div>
+          </section>
+        </div>
+      )}
+
       {/* ------------------------------------------------ confirm dialog */}
       {genDialog && (
         <div className="sx-backdrop" role="presentation" onClick={() => setGenDialog(null)}>
           <section className="sx-dialog" role="dialog" aria-modal="true" aria-labelledby="sx-gen-title" onClick={(e) => e.stopPropagation()}>
             <p className="sx-kicker">{advanced ? 'Final confirmation' : 'Check the price'}</p>
-            <h2 id="sx-gen-title">{genDialog.step === 'fallback'
+            <h2 id="sx-gen-title">{project?.lane !== 'music_video' && genDialog.autoMove && genDialog.scope === 'all' && genDialog.full && genDialog.step !== 'fallback'
+              ? 'Make my episode?'
+              : genDialog.step === 'fallback'
               ? 'Singing model busy · use the two-step method?'
               : genDialog.step === 'still'
               ? (advanced ? 'Step 1 · Make the stills first?' : 'Make a preview picture?')
@@ -2762,7 +2854,7 @@ function StudioWorkspace() {
               )}
               {genDialog.autoMove && genDialog.full && genDialog.step !== 'fallback' ? (
               <button type="button" role="radio" aria-checked={genDialog.scope === 'all'} className={genDialog.scope === 'all' ? 'is-active' : ''} onClick={() => setGenDialog((d) => ({ ...d, scope: 'all' }))}>
-                <strong>Everything not made yet · {genDialog.full.ids.length} scene{genDialog.full.ids.length === 1 ? '' : 's'}</strong><span>{genDialog.full.total} credits · {genDialog.full.pictures ? `${genDialog.full.pictures} pictures, then ` : ''}every video, one after another</span>
+                <strong>{project?.lane !== 'music_video' ? `Make my episode · ${genDialog.full.ids.length} scene${genDialog.full.ids.length === 1 ? '' : 's'}` : `Everything not made yet · ${genDialog.full.ids.length} scene${genDialog.full.ids.length === 1 ? '' : 's'}`}</strong><span>{genDialog.full.total} credits{project?.lane !== 'music_video' ? ' · one price for every picture and video. Pay once: coming back or refreshing never charges again' : ` · ${genDialog.full.pictures ? `${genDialog.full.pictures} pictures, then ` : ''}every video, one after another`}</span>
               </button>
               ) : (
               <button type="button" role="radio" aria-checked={genDialog.scope === 'all'} className={genDialog.scope === 'all' ? 'is-active' : ''} onClick={() => setGenDialog((d) => ({ ...d, scope: 'all' }))}>

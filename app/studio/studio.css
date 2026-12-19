@@ -299,6 +299,7 @@
 .sx-tile-img .sx-thumb { position: absolute; inset: 0; }
 .sx-tile-flag { position: absolute; right: 6px; bottom: 5px; width: 13px; height: 13px; }
 .sx-tile-flag.is-warning { color: var(--sx-warn); }
+.sx-tile-paid { position: absolute; left: 5px; top: 5px; padding: 1px 6px; border-radius: 999px; background: rgba(8, 9, 11, .78); border: 1px solid rgba(110, 200, 140, .55); color: #8fdcaa; font-size: 10px; font-weight: 700; letter-spacing: .02em; pointer-events: none; }
 .sx-tile-flag.is-issue { color: var(--sx-issue); }
 .sx-tile-flag.sx-dot { width: 9px; height: 9px; bottom: 7px; }
 .sx-tile-cap { display: flex; align-items: center; gap: 8px; padding: 6px 8px 2px; font-size: 12px; min-width: 0; }
