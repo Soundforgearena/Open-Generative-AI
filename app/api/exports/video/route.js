@@ -19,6 +19,7 @@ import { RenderBusyError, RenderDiskError, renderFinishedVideo, renderQueueState
 import { rateLimit } from '../../../../lib/rate-limit';
 import { chooseTakes } from '../../../../lib/exports/choose-takes.js';
 import { parseShotDirection } from '../../../../lib/studio/studio-model.js';
+import { episodeKeyPrefix, episodePaid, sceneCleanCredits, sceneKeyPrefix, spentOnScenes } from '../../../../lib/exports/scene-pricing.js';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -43,7 +44,10 @@ async function cleanPrice(lane, atCost) {
 /**
  * The finished video, downloaded straight to the user's device.
  *
- * Body: { project_id, clean?: boolean, quote_only?: boolean }
+ * Body: { project_id, scene_id?, clean?: boolean, quote_only?: boolean }
+ * - scene_id (episodes only): just that scene, exactly as made (its own
+ *   sound, no soundtrack, no colour pass), so scenes posted one by one join
+ *   seamlessly (each starts on the last frame of the one before).
  * - Watermarked (default) is free: logo top-right, CINEXVIDEO bottom-right.
  * - Clean (no watermark) costs purchased credits, charged only after the
  *   render succeeds. Downloading the same cut again within 7 days is free.
@@ -66,21 +70,40 @@ export async function POST(request) {
     { scene_id: `in.(${scenes.map((s) => s.id).join(',')})`, status: 'eq.completed' },
     'id,scene_id,version,output_url,approved,kind'
   );
-  const { takes, missing, unsynced } = chooseTakes(scenes, versions);
+  const chosen = chooseTakes(scenes, versions);
+  // One scene of an episode, to post on its own.
+  const sceneId = typeof body.scene_id === 'string' && body.scene_id ? body.scene_id : null;
+  const single = sceneId ? scenes.find((s) => s.id === sceneId) : null;
+  if (sceneId && !single) return safeError('Scene not found.', 404);
+  if (single && project.lane === 'music_video') return safeError('Single-scene downloads are for episodes. Download the whole music video instead.', 409);
+  const sceneLabel = single ? `Scene ${single.position}${single.title ? ` (${single.title})` : ''}` : '';
+  const takes = single ? chosen.takes.filter((t) => t.scene_id === single.id) : chosen.takes;
+  const missing = single ? (takes.length ? [] : [sceneLabel]) : chosen.missing;
+  const unsynced = single ? [] : chosen.unsynced;
 
   const clean = Boolean(body.clean);
   const atCost = isAtCostUser({ superAdmin });
-  const price = clean ? await cleanPrice(project.lane, atCost) : 0;
-  if (price === null) return safeError('Watermark removal is temporarily unavailable.', 409);
+  const episodePrice = clean ? await cleanPrice(project.lane, atCost) : 0;
+  if (episodePrice === null) return safeError('Watermark removal is temporarily unavailable.', 409);
+  let price = episodePrice;
+  if (clean && single && episodePrice > 0) {
+    // One scene: 20 credits, never more than the whole episode in total, and
+    // free once the episode itself was bought without the watermark.
+    const purchases = (prefix) => selectRows('credit_reservations', { user_id: `eq.${user.id}`, idempotency_key: `like.${prefix}*` }, 'status,credits,settled_credits');
+    const [sceneRows, episodeRows] = await Promise.all([purchases(sceneKeyPrefix(project.id)), purchases(episodeKeyPrefix(project.id))]);
+    price = sceneCleanCredits({ episodePrice, spent: spentOnScenes(sceneRows), paidEpisode: episodePaid(episodeRows, project.final_cut) });
+  }
 
   const cutKey = createHash('sha256')
-    .update([user.id, project.id, 'clean', ...takes.map((t) => t.version_id)].join('|'))
+    .update([user.id, project.id, 'clean', ...(single ? ['scene', single.id] : []), ...takes.map((t) => t.version_id)].join('|'))
     .digest('hex')
     .slice(0, 40);
   // A failed render releases its hold; the retry then needs a fresh key, or
   // the ledger would refuse it as a duplicate forever. A hold still in
   // progress keeps its key so the same cut can't be rendered twice at once.
-  const baseKey = `clean-export:${cutKey}`;
+  // Keys carry the project id so scene pricing can find the episode's purchases.
+  const baseKey = single ? `${sceneKeyPrefix(project.id)}${cutKey}` : `${episodeKeyPrefix(project.id)}${cutKey}`;
+  const legacyKey = single ? null : `clean-export:${cutKey}`;
   let idempotencyKey = baseKey;
   let alreadyPaid = false;
   if (clean && price > 0) {
@@ -91,7 +114,9 @@ export async function POST(request) {
       'idempotency_key,status,created_at'
     );
     const rows = Array.isArray(prior) ? prior : [];
-    alreadyPaid = rows.some((r) => ['settled', 'consumed'].includes(r.status) && r.created_at >= since);
+    // Cuts paid before keys carried the project id still re-download free.
+    const legacy = legacyKey ? await selectRows('credit_reservations', { user_id: `eq.${user.id}`, idempotency_key: `like.${legacyKey}*` }, 'status,created_at').catch(() => []) : [];
+    alreadyPaid = [...rows, ...(Array.isArray(legacy) ? legacy : [])].some((r) => ['settled', 'consumed'].includes(r.status) && r.created_at >= since);
     const open = rows.find((r) => r.status === 'reserved');
     if (open) idempotencyKey = open.idempotency_key;
     else if (rows.length) idempotencyKey = `${baseKey}:retry-${rows.length}`;
@@ -121,6 +146,7 @@ export async function POST(request) {
   }
 
   if (missing.length) {
+    if (single) return Response.json({ error: `Make ${sceneLabel} move first, then download it.`, missing }, { status: 409 });
     return Response.json({ error: `Finish every scene first. Still needs a take: ${missing.join(', ')}.`, missing }, { status: 409 });
   }
   const queue = renderQueueState();
@@ -156,7 +182,7 @@ export async function POST(request) {
   }
 
   const audio = await selectRows('project_assets', { project_id: `eq.${project.id}`, kind: 'eq.audio', order: 'created_at.desc', limit: '1' }, 'storage_path');
-  const soundtrackUrl = audio[0]?.storage_path ? await createSignedDownloadUrl(BUCKET, audio[0].storage_path, 3600) : null;
+  const soundtrackUrl = !single && audio[0]?.storage_path ? await createSignedDownloadUrl(BUCKET, audio[0].storage_path, 3600) : null;
 
   let rendered;
   try {
@@ -164,7 +190,7 @@ export async function POST(request) {
     const readable = takes.map((t) => ({ ...t, url: resolveMedia(t.url, { expiresIn: PROVIDER_TTL_SECONDS }) }));
     // Episodes keep each scene's own sound (dialogue) and duck the music under
     // it; music videos use the song as the whole soundtrack.
-    rendered = await renderFinishedVideo({ takes: readable, soundtrackUrl, watermark: !clean, audioMix: project.lane === 'music_video' ? 'replace' : 'duck', intensities: takes.map((t) => parseShotDirection(scenes.find((sc) => sc.id === t.scene_id)?.shot_direction).intensity) });
+    rendered = await renderFinishedVideo({ takes: readable, soundtrackUrl, watermark: !clean, audioMix: project.lane === 'music_video' ? 'replace' : 'duck', intensities: takes.map((t) => parseShotDirection(scenes.find((sc) => sc.id === t.scene_id)?.shot_direction).intensity), editorPass: !single });
   } catch (err) {
     if (reservation) {
       const released = await callRpc('release_reservation_v2', { p_reservation_id: reservation.id, p_reason: 'export_failed' });
@@ -186,12 +212,12 @@ export async function POST(request) {
     const settled = await callRpc('settle_reservation_v2', { p_reservation_id: reservation.id, p_settled_credits: credits, p_generation_job_id: null });
     if (!settled.ok) console.error('export settle failed', reservation.id);
   }
-  await updateRows('projects', { id: `eq.${project.id}` }, { status: 'delivered' });
+  if (!single) await updateRows('projects', { id: `eq.${project.id}` }, { status: 'delivered' });
 
   // Keep this video as the project's Final cut (one file per project, replaced
   // by the next download) while it streams to the user.
   const cut = cutFingerprint(takes);
-  const saving = storageOn() && shouldReplaceFinal(project.final_cut, { clean, cut })
+  const saving = !single && storageOn() && shouldReplaceFinal(project.final_cut, { clean, cut })
     ? saveFinalCut({ file: rendered.file, size: rendered.size, ownerId: project.owner_id, projectId: project.id, clean, cut, seconds: rendered.duration, width: rendered.width, height: rendered.height })
       .then(async (saved) => {
         if (!saved.ok) { console.warn('final cut not saved', project.id, saved.reason, saved.status || ''); return; }
@@ -214,7 +240,7 @@ export async function POST(request) {
     stream.on('error', end);
   });
   Promise.all([streamEnded, saving]).finally(() => rendered.cleanup());
-  const name = safeFileName(`${project.title || 'CineXVideo'}${clean ? '' : ' - CineXVideo'}`);
+  const name = safeFileName(`${project.title || 'CineXVideo'}${single ? ` - Scene ${single.position}` : ''}${clean ? '' : ' - CineXVideo'}`);
   return new Response(Readable.toWeb(stream), {
     headers: {
       'Content-Type': 'video/mp4',

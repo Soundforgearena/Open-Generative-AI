@@ -29,7 +29,7 @@ import {
 } from '../../../lib/director-actions';
 import { rateLimit } from '../../../lib/rate-limit';
 import { EMOTION_KEYS } from '../../../lib/director/emotion';
-import { normalizeDirectorPlan, SHOT_CRAFT_BRIEF } from '../../../lib/director/plan-normalize.js';
+import { EPISODE_FLOW_BRIEF, normalizeDirectorPlan, SERIES_FLOW_BRIEF, SHOT_CRAFT_BRIEF } from '../../../lib/director/plan-normalize.js';
 import { estimateProduction, liveQuote } from '../../../lib/director/production-estimate.js';
 import { cleanVideoTier } from '../../../lib/generation/video-tiers.js';
 import { directorModel } from '../../../lib/openai-models.js';
@@ -449,7 +449,9 @@ export async function POST(request) {
       series = await loadSeriesForEpisode({ selectRows, selectOne }, user.id, body.series.project_id).catch(() => null);
       if (!series) return safeError('That episode was not found.', 404);
     }
-    const laneBrief = LANE_BRIEF[body.lane] || LANE_BRIEF.episode;
+    const episodeLane = body.lane !== 'music_video';
+    // Episodes flow scene into scene (and episode into episode) seamlessly.
+    const laneBrief = `${LANE_BRIEF[body.lane] || LANE_BRIEF.episode}${episodeLane ? ` ${EPISODE_FLOW_BRIEF}` : ''}${episodeLane && series ? ` ${SERIES_FLOW_BRIEF}` : ''}`;
     const kind = series ? 'series_episode' : 'plan';
     return await once(() => charge(kind, idempotencyKey, async () => {
       const seriesContext = series

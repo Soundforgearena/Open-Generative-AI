@@ -724,6 +724,9 @@
 }
 .sx-still-badge { position: absolute; left: 12px; bottom: 14px; z-index: 3; padding: 6px 10px; border-radius: 999px; background: rgba(8, 9, 11, .82); border: 1px solid #5a4724; color: var(--sx-gold); font-size: 12px; font-weight: 600; }
 .sx-match-toggle { margin: 4px 0 2px; }
+.sx-flow-toggle { margin: 2px 0; }
+.sx-flow-stale { margin-top: 8px; padding: 10px; border: 1px solid rgba(232, 182, 76, 0.45); border-radius: 10px; background: rgba(232, 182, 76, 0.08); display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.sx-flow-stale .sx-hint { margin: 0; }
 
 .sx-asset-remove { border: 0; background: transparent; color: var(--sx-muted); cursor: pointer; padding: 4px 6px; border-radius: 6px; font-size: 11px; }
 .sx-asset-remove:hover, .sx-asset-remove:focus-visible { color: var(--sx-text, #fff); background: var(--sx-panel); }

@@ -7,6 +7,7 @@ import { Icon, Logo } from './StudioIcons';
 import StudioDirector from './StudioDirector';
 import FacesPanel, { isFace } from './FacesPanel';
 import { runSummary } from '@/lib/studio/run-summary';
+import { handoffStale, isHandoff } from '@/lib/continuity/handoff-rules';
 import SongSync from './SongSync';
 import { LIP_SYNC_ESTIMATE_MS, STILL_ESTIMATE_MS, VIDEO_ESTIMATE_MS, batchProgress, runEstimate, sceneProgress } from '@/lib/studio/batch-progress';
 import { clearRun, loadRun, newRun, runKey, saveRun } from '@/lib/studio/saved-run';
@@ -537,6 +538,9 @@ function StudioWorkspace() {
   selectedIdRef.current = selectedId;
   useEffect(() => { setGenDialog(null); }, [selectedId]);
   const controls = useMemo(() => parseShotDirection(scene?.shot_direction), [scene?.shot_direction]);
+  // Episodes: this scene was meant to start on the last frame of the one
+  // before it, but that scene was remade since (see lib/continuity/handoff.js).
+  const sceneFlowStale = project?.lane !== 'music_video' && Boolean(scene) && index > 0 && handoffStale(scene, scenes[index - 1]);
   const offsets = useMemo(() => timelineOffsets(scenes), [scenes]);
   const total = offsets.length ? offsets[offsets.length - 1].end : 0;
   const vi = project?.visual_identity || {};
@@ -1750,9 +1754,13 @@ function StudioWorkspace() {
     }
   }
 
-  async function openExport() {
+  const openExport = () => openExportFor(null);
+  /** Download one episode scene on its own (free with watermark, paid without). */
+  const openSceneExport = (s) => openExportFor({ id: s.id, label: `Scene ${scenes.findIndex((x) => x.id === s.id) + 1}` });
+
+  async function openExportFor(single) {
     if (demoModeEnabled) {
-      setExportState({ open: true, phase: 'choose', progress: 0, demo: true });
+      setExportState({ open: true, phase: 'choose', progress: 0, demo: true, scene: single });
       return;
     }
     const isCurrent = guardRef.current.capture();
@@ -1762,12 +1770,12 @@ function StudioWorkspace() {
     const connected = { drive: googleDriveConnected(), dropbox: dropboxConnected() };
     setCloud({ ...connected, busy: '' });
     setDestinations((d) => ({ device: d.device, drive: d.drive && connected.drive, dropbox: d.dropbox && connected.dropbox }));
-    setExportState({ open: true, phase: 'quoting', progress: 0, error: '' });
-    refreshFinalCut();
+    setExportState({ open: true, phase: 'quoting', progress: 0, error: '', scene: single });
+    if (!single) refreshFinalCut();
     try {
       // The free watermarked cut never depends on the paid quote: if the
       // no-watermark price can't be checked, only that option is unavailable.
-      const [freeQ, cleanQ] = await Promise.allSettled([quoteFinishedVideo(project.id, false), quoteFinishedVideo(project.id, true)]);
+      const [freeQ, cleanQ] = await Promise.allSettled([quoteFinishedVideo(project.id, false, single?.id), quoteFinishedVideo(project.id, true, single?.id)]);
       if (freeQ.status === 'rejected') throw freeQ.reason;
       const clean = cleanQ.status === 'fulfilled' ? cleanQ.value : null;
       const cleanError = cleanQ.status === 'rejected' ? (cleanQ.reason?.message || 'Not available right now.') : '';
@@ -1827,10 +1835,12 @@ function StudioWorkspace() {
     if (!keys.length) { setToast('Choose where to save your video.'); return; }
     if (demoModeEnabled) { setToast('Demo mode: rendering needs real generated scenes. Sign in to download your video.'); return; }
     const isCurrent = guardRef.current.capture();
+    const single = exportState.scene || null;
     setExportState((st) => ({ ...st, phase: 'rendering', progress: 0, error: '', deliveries: [] }));
     try {
       const file = await renderFinishedVideoFile(project.id, {
         clean,
+        sceneId: single?.id || null,
         onPhase: (phase) => { if (isCurrent()) setExportState((st) => ({ ...st, phase })); },
         onProgress: (progress) => { if (isCurrent()) setExportState((st) => ({ ...st, progress })); },
       });
@@ -1839,6 +1849,7 @@ function StudioWorkspace() {
       setExportState((st) => ({ ...st, result: file }));
       if (file.credits) getAccount().then((account) => { if (isCurrent()) setCredits(Number(account.credits ?? 0)); }).catch(() => {});
       await deliver(file, keys, isCurrent);
+      if (single) return; // a single scene is not the project's Final cut
       // The server saves this video as the Final cut in the background.
       const before = project.final_cut?.saved_at || '';
       for (const wait of [3000, 8000, 20000]) {
@@ -2258,6 +2269,9 @@ function StudioWorkspace() {
                     {guide.primary && <button type="button" className="sx-btn sx-btn-gold" onClick={guide.primary[1]} disabled={busyNow || locking}>{genState === 'quoting' ? 'Getting the price...' : guide.primary[0]}</button>}
                     {guide.secondary && <button type="button" className="sx-btn sx-btn-ghost" onClick={guide.secondary[1]} disabled={busyNow && nextStep !== 'done'}>{guide.secondary[0]}</button>}
                     {guide.extra && <button type="button" className="sx-link-btn" onClick={guide.extra[1]} disabled={busyNow} title="Make a new picture for this scene, then a new video. Your current video is kept until the new one is ready.">{guide.extra[0]}</button>}
+                    {nextStep === 'done' && project.lane !== 'music_video' && scene && (scene.versions || []).some((v) => v.output_url) && (
+                      <button type="button" className="sx-link-btn" onClick={() => openSceneExport(scene)} disabled={busyNow || exportBusy} title="Download just this scene to post on its own. It picks up exactly where the scene before it ends.">Download this scene</button>
+                    )}
                   </div>
                 )}
               </div>
@@ -2387,6 +2401,27 @@ function StudioWorkspace() {
                   <button type="button" className="sx-chip sx-chip-add" aria-label="Add style tag" onClick={() => { const t = window.prompt('Add a style tag'); if (t) patchVisualIdentity({ style_tags: normalizeTags([...styleTags, t]) }); }}><Icon.Plus /></button>
                 </div>
               </Section>
+
+              {project.lane !== 'music_video' && scene && (index > 0 || project.visual_identity?.series?.episode_number > 1) && (
+                <Section icon={Icon.Link} title={advanced ? 'Scene flow' : 'Flows from the last scene'} open={open.flow !== false} onToggle={() => setOpen((o) => ({ ...o, flow: o.flow === false }))}>
+                  <label className="sx-toggle sx-flow-toggle">
+                    <input type="checkbox" checked={controls.flow !== 'cut'} onChange={(e) => patchControls({ flow: e.target.checked ? 'continue' : 'cut' })} />
+                    <span className="sx-toggle-track" aria-hidden="true" />
+                    <span>{index > 0 ? `Start exactly where scene ${index} ends` : 'Start exactly where the last episode ends'}</span>
+                  </label>
+                  <p className="sx-hint">{controls.flow !== 'cut'
+                    ? `On: this scene's first frame is the very last frame of ${index > 0 ? `scene ${index}` : 'the previous episode'}, so they play as one unbroken shot, even when each is posted on its own. That picture is free. Make ${index > 0 ? `scene ${index}` : 'the previous episode'} move first.`
+                    : 'Off: this scene is a new shot with its own picture (a cut).'}</p>
+                  {sceneFlowStale && (
+                    <div className="sx-flow-stale" role="status">
+                      <p className="sx-hint">{isHandoff(scene.keyframe_url)
+                        ? <><strong>Scene {index} was remade</strong>, so this scene no longer starts where it now ends. Remake this scene to link them again (the picture is free).</>
+                        : <>This scene&apos;s picture was made on its own, so it doesn&apos;t start where scene {index} ends yet. Remake it to link them (the picture is free).</>}</p>
+                      <button type="button" className="sx-btn sx-btn-sm" onClick={() => remakePicture(scene.id)}>Link to scene {index} again</button>
+                    </div>
+                  )}
+                </Section>
+              )}
 
               {project.lane !== 'music_video' && !scene?.lip_sync && (
                 <Section icon={Icon.Face} title={advanced ? 'Dialogue' : 'What they say'} open={open.dialogue} onToggle={() => setOpen((o) => ({ ...o, dialogue: !o.dialogue }))}>
@@ -2859,8 +2894,8 @@ function StudioWorkspace() {
       {exportState.open && (
         <div className="sx-backdrop" role="presentation" onClick={() => { if (!exportBusy) closeExport(); }}>
           <section className="sx-dialog sx-export" role="dialog" aria-modal="true" aria-labelledby="sx-export-title" onClick={(e) => e.stopPropagation()}>
-            <p className="sx-kicker">Finished video</p>
-            <h2 id="sx-export-title">Get your video</h2>
+            <p className="sx-kicker">{exportState.scene ? 'One scene' : 'Finished video'}</p>
+            <h2 id="sx-export-title">{exportState.scene ? `Download ${exportState.scene.label}` : 'Get your video'}</h2>
             {exportState.phase === 'quoting' && <p className="sx-hint">Checking your scenes...</p>}
             {exportState.phase === 'choose' && exportState.demo && (
               <div className="sx-readiness is-blocked" role="status">
@@ -2918,15 +2953,19 @@ function StudioWorkspace() {
                   <button type="button" className="sx-export-option is-premium" disabled={!exportState.clean?.ready} onClick={() => runExport(true)}>
                     <span className="sx-export-preview" aria-hidden="true" />
                     <strong>No watermark</strong>
-                    <span>{exportState.clean?.already_paid ? 'Already paid for this cut' : 'Paid with purchased credits'}</span>
+                    <span>{exportState.clean?.already_paid ? (exportState.scene ? 'Already paid for this scene' : 'Already paid for this cut') : 'Paid with purchased credits'}</span>
                     <em className="sx-export-price">
                       {exportState.clean ? (exportState.clean.credits_required ? `${exportState.clean.credits_required} credits · $${(exportState.clean.credits_required / 100).toFixed(2)}` : 'Included') : exportState.cleanError ? 'Not available right now' : '...'}
                     </em>
                   </button>
                 </div>
-                <p className="sx-hint">Full HD MP4 (1080p), with your uploaded track as the soundtrack. Credits are charged only when the video is ready, and downloading the same cut again within 7 days is free. Your latest video is kept below as this project&apos;s Final cut; each new download replaces it.</p>
-                {finalCutStale && <p className="sx-hint sx-finalcut-wait">Some scenes have new videos since this Final cut was saved. Download again to get the new version.</p>}
-                <FinalCutCard finalCut={project?.final_cut} />
+                {exportState.scene
+                  ? <p className="sx-hint">Full HD MP4 of this scene exactly as made, with its own sound. It starts on the last frame of the scene before it and ends on the first frame of the next, so scenes posted one by one play on seamlessly. With the watermark it&apos;s free. Without it, a scene costs 20 credits, never more in total than the whole episode, and nothing if you already bought this episode without the watermark. Credits are charged only when it&apos;s ready, and downloading the same take again within 7 days is free.</p>
+                  : <>
+                    <p className="sx-hint">Full HD MP4 (1080p), with your uploaded track as the soundtrack. Credits are charged only when the video is ready, and downloading the same cut again within 7 days is free. Your latest video is kept below as this project&apos;s Final cut; each new download replaces it.</p>
+                    {finalCutStale && <p className="sx-hint sx-finalcut-wait">Some scenes have new videos since this Final cut was saved. Download again to get the new version.</p>}
+                    <FinalCutCard finalCut={project?.final_cut} />
+                  </>}
               </>
             )}
             {(exportState.phase === 'rendering' || exportState.phase === 'downloading') && (
@@ -2952,7 +2991,7 @@ function StudioWorkspace() {
                   ))}
                 </ul>
                 {exportState.phase === 'done' && <span className="sx-hint">On iPhone and iPad, device downloads go to Files › Downloads. On Android, to Downloads. On Mac and Windows, to your Downloads folder.</span>}
-                {exportState.phase === 'done' && <FinalCutCard finalCut={project?.final_cut} justSaved />}
+                {exportState.phase === 'done' && !exportState.scene && <FinalCutCard finalCut={project?.final_cut} justSaved />}
               </div>
             )}
             <div className="sx-dialog-actions">
