@@ -20,6 +20,7 @@ import { attemptIsStuck, handleFailover } from '../../../../lib/generation/failo
 import { currentRequestId, handleBusyFailure } from '../../../../lib/generation/busy-retry.js';
 import { canRemakeTake, checkTakeQuality, handleQualityRemake } from '../../../../lib/generation/take-quality.js';
 import { adoptFinishedTake } from '../../../../lib/generation/adopt-take.js';
+import { shortfallCents } from '../../../../lib/billing/under-cost.js';
 
 function normaliseStatus(raw) {
   const value = String(raw || '').toLowerCase();
@@ -168,6 +169,17 @@ export async function GET(request, { params }) {
           p_raw_response: data,
         });
         if (!costRecord.ok) throw new Error('provider cost could not be recorded');
+        // Spend guard: a customer job that cost more than it brought in is
+        // flagged for the admin (platform-funded jobs are ours to pay).
+        const lost = platformJob ? 0 : shortfallCents({ chargedCredits: job.credits_reserved, actualCostCents: costNormalized.amountUsdCents });
+        if (lost > 0) {
+          console.warn('generation under cost', job.id, job.model, lost);
+          await Promise.resolve(insertRows('admin_metric_events', {
+            event_type: 'generation_under_cost', operation: job.operation, model: job.model, user_id: user.id,
+            generation_job_id: job.id, provider_cost_cents: costNormalized.amountUsdCents,
+            credits: job.credits_reserved, status: 'under_cost', metadata: { shortfall_cents: lost },
+          })).catch(() => {});
+        }
         if (platformJob) {
           await updateRows('platform_funded_usage', { generation_job_id: `eq.${job.id}` }, { estimated_cost_cents: costNormalized.amountUsdCents });
         }
