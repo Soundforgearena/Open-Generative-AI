@@ -7,6 +7,7 @@ import { Icon, Logo } from './StudioIcons';
 import StudioDirector from './StudioDirector';
 import FacesPanel, { isFace } from './FacesPanel';
 import { runSummary } from '@/lib/studio/run-summary';
+import { handoffStale, isHandoff } from '@/lib/continuity/handoff-rules';
 import SongSync from './SongSync';
 import { LIP_SYNC_ESTIMATE_MS, STILL_ESTIMATE_MS, VIDEO_ESTIMATE_MS, batchProgress, runEstimate, sceneProgress } from '@/lib/studio/batch-progress';
 import { clearRun, loadRun, newRun, runKey, saveRun } from '@/lib/studio/saved-run';
@@ -537,6 +538,9 @@ function StudioWorkspace() {
   selectedIdRef.current = selectedId;
   useEffect(() => { setGenDialog(null); }, [selectedId]);
   const controls = useMemo(() => parseShotDirection(scene?.shot_direction), [scene?.shot_direction]);
+  // Episodes: this scene was meant to start on the last frame of the one
+  // before it, but that scene was remade since (see lib/continuity/handoff.js).
+  const sceneFlowStale = project?.lane !== 'music_video' && Boolean(scene) && index > 0 && handoffStale(scene, scenes[index - 1]);
   const offsets = useMemo(() => timelineOffsets(scenes), [scenes]);
   const total = offsets.length ? offsets[offsets.length - 1].end : 0;
   const vi = project?.visual_identity || {};
@@ -2387,6 +2391,27 @@ function StudioWorkspace() {
                   <button type="button" className="sx-chip sx-chip-add" aria-label="Add style tag" onClick={() => { const t = window.prompt('Add a style tag'); if (t) patchVisualIdentity({ style_tags: normalizeTags([...styleTags, t]) }); }}><Icon.Plus /></button>
                 </div>
               </Section>
+
+              {project.lane !== 'music_video' && scene && (index > 0 || project.visual_identity?.series?.episode_number > 1) && (
+                <Section icon={Icon.Link} title={advanced ? 'Scene flow' : 'Flows from the last scene'} open={open.flow !== false} onToggle={() => setOpen((o) => ({ ...o, flow: o.flow === false }))}>
+                  <label className="sx-toggle sx-flow-toggle">
+                    <input type="checkbox" checked={controls.flow !== 'cut'} onChange={(e) => patchControls({ flow: e.target.checked ? 'continue' : 'cut' })} />
+                    <span className="sx-toggle-track" aria-hidden="true" />
+                    <span>{index > 0 ? `Start exactly where scene ${index} ends` : 'Start exactly where the last episode ends'}</span>
+                  </label>
+                  <p className="sx-hint">{controls.flow !== 'cut'
+                    ? `On: this scene's first frame is the very last frame of ${index > 0 ? `scene ${index}` : 'the previous episode'}, so they play as one unbroken shot, even when each is posted on its own. That picture is free. Make ${index > 0 ? `scene ${index}` : 'the previous episode'} move first.`
+                    : 'Off: this scene is a new shot with its own picture (a cut).'}</p>
+                  {sceneFlowStale && (
+                    <div className="sx-flow-stale" role="status">
+                      <p className="sx-hint">{isHandoff(scene.keyframe_url)
+                        ? <><strong>Scene {index} was remade</strong>, so this scene no longer starts where it now ends. Remake this scene to link them again (the picture is free).</>
+                        : <>This scene&apos;s picture was made on its own, so it doesn&apos;t start where scene {index} ends yet. Remake it to link them (the picture is free).</>}</p>
+                      <button type="button" className="sx-btn sx-btn-sm" onClick={() => remakePicture(scene.id)}>Link to scene {index} again</button>
+                    </div>
+                  )}
+                </Section>
+              )}
 
               {project.lane !== 'music_video' && !scene?.lip_sync && (
                 <Section icon={Icon.Face} title={advanced ? 'Dialogue' : 'What they say'} open={open.dialogue} onToggle={() => setOpen((o) => ({ ...o, dialogue: !o.dialogue }))}>

@@ -37,6 +37,7 @@ import { BEST_DANCE_MODEL, BEST_VIDEO_MODEL, clipSeconds, isTierVideoModel, proj
 import { performWords } from '../../../lib/director/emotion.js';
 import { MOTION_MAX_MS, MOTION_MIN_MS, MOTION_MODEL, motionPrompt, sceneMotion, trimMotionClip } from '../../../lib/music/motion.js';
 import { swapNotice, swapRealPeople } from '../../../lib/moderation/likeness-swap.js';
+import { CONTINUE_RULE, findHandoff, isHandoffFor, makeHandoff } from '../../../lib/continuity/handoff.js';
 
 const SAFE_PROVIDER_FIELDS = new Set([
   'prompt',
@@ -665,6 +666,23 @@ export async function POST(request) {
       // Stored stills stay as permanent references here; they are signed
       // (1 hour) only in the request body sent to the model.
       let firstFrame = fromStill ? fromStill.keyframe_url : null;
+      // Seamless episodes: a scene that continues from the one before it
+      // starts on that scene's exact last frame. If the scene before was
+      // remade since this picture was made, re-link it now (free).
+      let continuing = false;
+      if (fromStill && episodeShot && !perform && !motion && !beat) {
+        const link = await findHandoff(sceneId, { selectOne, selectRows }).catch(() => null);
+        if (link && isHandoffFor(firstFrame, link.take.id)) continuing = true;
+        else if (link) {
+          const ref = await makeHandoff(link);
+          if (ref) {
+            firstFrame = ref;
+            continuing = true;
+            await updateRows('scenes', { id: `eq.${sceneId}` }, { keyframe_url: ref, keyframe_approved: true, keyframe_at: new Date().toISOString() });
+            notices.push(`This scene now starts on the exact last frame of ${link.label}, so they play as one.`);
+          }
+        }
+      }
       if (likeness && !fromStill) {
         firstFrame = await makeKeyframe({
           base,
@@ -709,7 +727,8 @@ export async function POST(request) {
       } : (likeness || fromStill) ? tierVideoPayload(model, {
         // Keeps the still's face, composition and light; the spoken line
         // goes last and is never cut off by the length cap.
-        prompt: likeness ? likenessMotionPrompt(input.prompt) : `${String(input.prompt || '').slice(0, 1850)} ${SAFETY_RULE}`,
+        prompt: continuing ? `${CONTINUE_RULE} ${String(input.prompt || '').slice(0, 1850 - CONTINUE_RULE.length)} ${SAFETY_RULE}`
+          : likeness ? likenessMotionPrompt(input.prompt) : `${String(input.prompt || '').slice(0, 1850)} ${SAFETY_RULE}`,
         image: firstFrame,
         duration: durationSeconds,
         resolution,
