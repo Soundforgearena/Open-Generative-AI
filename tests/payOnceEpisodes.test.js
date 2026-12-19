@@ -39,3 +39,14 @@ test('episodes: Make my episode is one price, finished scenes say Paid, redo is 
   assert.match(studio, /sx-tile-paid/);
   assert.match(studio, /Redo whole episode/);
 });
+
+test('super admins pay only AI cost: the lettering fix is at cost for them, the set add-on for customers', async () => {
+  const { fixCredits } = await import('../lib/generation/lettering-fix.js');
+  const { LETTERING_FIX_CREDITS, keyframeCents } = await import('../lib/music/likeness.js');
+  const { atCostCredits } = await import('../lib/billing/at-cost.js');
+  assert.equal(fixCredits(false), LETTERING_FIX_CREDITS);
+  assert.equal(fixCredits(true), atCostCredits(keyframeCents('720p')));
+  // Platform extras are free for super admins.
+  const exportsRoute = read('../app/api/exports/video/route.js');
+  assert.match(exportsRoute, /if \(atCost\) return 0;/, 'no-watermark downloads (episode and scene) cost super admins nothing');
+});
