@@ -19,6 +19,7 @@ import { RenderBusyError, RenderDiskError, renderFinishedVideo, renderQueueState
 import { rateLimit } from '../../../../lib/rate-limit';
 import { chooseTakes } from '../../../../lib/exports/choose-takes.js';
 import { parseShotDirection } from '../../../../lib/studio/studio-model.js';
+import { episodeKeyPrefix, episodePaid, sceneCleanCredits, sceneKeyPrefix, spentOnScenes } from '../../../../lib/exports/scene-pricing.js';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -82,8 +83,16 @@ export async function POST(request) {
 
   const clean = Boolean(body.clean);
   const atCost = isAtCostUser({ superAdmin });
-  const price = clean ? await cleanPrice(project.lane, atCost) : 0;
-  if (price === null) return safeError('Watermark removal is temporarily unavailable.', 409);
+  const episodePrice = clean ? await cleanPrice(project.lane, atCost) : 0;
+  if (episodePrice === null) return safeError('Watermark removal is temporarily unavailable.', 409);
+  let price = episodePrice;
+  if (clean && single && episodePrice > 0) {
+    // One scene: 20 credits, never more than the whole episode in total, and
+    // free once the episode itself was bought without the watermark.
+    const purchases = (prefix) => selectRows('credit_reservations', { user_id: `eq.${user.id}`, idempotency_key: `like.${prefix}*` }, 'status,credits,settled_credits');
+    const [sceneRows, episodeRows] = await Promise.all([purchases(sceneKeyPrefix(project.id)), purchases(episodeKeyPrefix(project.id))]);
+    price = sceneCleanCredits({ episodePrice, spent: spentOnScenes(sceneRows), paidEpisode: episodePaid(episodeRows, project.final_cut) });
+  }
 
   const cutKey = createHash('sha256')
     .update([user.id, project.id, 'clean', ...(single ? ['scene', single.id] : []), ...takes.map((t) => t.version_id)].join('|'))
@@ -92,7 +101,9 @@ export async function POST(request) {
   // A failed render releases its hold; the retry then needs a fresh key, or
   // the ledger would refuse it as a duplicate forever. A hold still in
   // progress keeps its key so the same cut can't be rendered twice at once.
-  const baseKey = `clean-export:${cutKey}`;
+  // Keys carry the project id so scene pricing can find the episode's purchases.
+  const baseKey = single ? `${sceneKeyPrefix(project.id)}${cutKey}` : `${episodeKeyPrefix(project.id)}${cutKey}`;
+  const legacyKey = single ? null : `clean-export:${cutKey}`;
   let idempotencyKey = baseKey;
   let alreadyPaid = false;
   if (clean && price > 0) {
@@ -103,7 +114,9 @@ export async function POST(request) {
       'idempotency_key,status,created_at'
     );
     const rows = Array.isArray(prior) ? prior : [];
-    alreadyPaid = rows.some((r) => ['settled', 'consumed'].includes(r.status) && r.created_at >= since);
+    // Cuts paid before keys carried the project id still re-download free.
+    const legacy = legacyKey ? await selectRows('credit_reservations', { user_id: `eq.${user.id}`, idempotency_key: `like.${legacyKey}*` }, 'status,created_at').catch(() => []) : [];
+    alreadyPaid = [...rows, ...(Array.isArray(legacy) ? legacy : [])].some((r) => ['settled', 'consumed'].includes(r.status) && r.created_at >= since);
     const open = rows.find((r) => r.status === 'reserved');
     if (open) idempotencyKey = open.idempotency_key;
     else if (rows.length) idempotencyKey = `${baseKey}:retry-${rows.length}`;

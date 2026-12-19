@@ -227,3 +227,21 @@ test('single-scene downloads are for episodes: free with watermark, paid without
   assert.match(studio, /Download this scene/);
   assert.match(studio, /project\.lane !== 'music_video' && scene && \(scene\.versions/);
 });
+
+test('no-watermark scenes: 20 credits each, never more than the episode, free once the episode is bought', async () => {
+  const { sceneCleanCredits, spentOnScenes, episodePaid, sceneKeyPrefix, episodeKeyPrefix } = await import('../lib/exports/scene-pricing.js');
+  assert.equal(sceneCleanCredits({ episodePrice: 80 }), 20);
+  const rows = (n) => Array.from({ length: n }, () => ({ status: 'settled', settled_credits: 20 }));
+  assert.equal(sceneCleanCredits({ episodePrice: 80, spent: spentOnScenes(rows(3)) }), 20);
+  assert.equal(sceneCleanCredits({ episodePrice: 80, spent: spentOnScenes(rows(4)) }), 0, 'the 5th and 6th scenes are free');
+  assert.equal(sceneCleanCredits({ episodePrice: 80, spent: 70 }), 10, 'the last one only tops up to the episode price');
+  assert.equal(spentOnScenes([{ status: 'released', credits: 20 }, { status: 'reserved', credits: 20 }]), 0, 'only completed purchases count');
+  assert.equal(sceneCleanCredits({ episodePrice: 80, paidEpisode: episodePaid([{ status: 'settled', settled_credits: 80 }]) }), 0);
+  assert.equal(episodePaid([], { clean: true }), true, 'a clean Final cut means the episode was bought');
+  assert.equal(episodePaid([{ status: 'released', credits: 80 }]), false);
+  assert.equal(sceneKeyPrefix('p1'), 'clean-scene:p1:');
+  assert.equal(episodeKeyPrefix('p1'), 'clean-export:p1:');
+  const route = read('../app/api/exports/video/route.js');
+  assert.match(route, /if \(clean && single && episodePrice > 0\)/);
+  assert.match(route, /legacyKey/, 'cuts paid under the old key still re-download free');
+});

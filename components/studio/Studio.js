@@ -2960,7 +2960,7 @@ function StudioWorkspace() {
                   </button>
                 </div>
                 {exportState.scene
-                  ? <p className="sx-hint">Full HD MP4 of this scene exactly as made, with its own sound. It starts on the last frame of the scene before it and ends on the first frame of the next, so scenes posted one by one play on seamlessly. Credits are charged only when it&apos;s ready, and downloading the same take again within 7 days is free.</p>
+                  ? <p className="sx-hint">Full HD MP4 of this scene exactly as made, with its own sound. It starts on the last frame of the scene before it and ends on the first frame of the next, so scenes posted one by one play on seamlessly. With the watermark it&apos;s free. Without it, a scene costs 20 credits, never more in total than the whole episode, and nothing if you already bought this episode without the watermark. Credits are charged only when it&apos;s ready, and downloading the same take again within 7 days is free.</p>
                   : <>
                     <p className="sx-hint">Full HD MP4 (1080p), with your uploaded track as the soundtrack. Credits are charged only when the video is ready, and downloading the same cut again within 7 days is free. Your latest video is kept below as this project&apos;s Final cut; each new download replaces it.</p>
                     {finalCutStale && <p className="sx-hint sx-finalcut-wait">Some scenes have new videos since this Final cut was saved. Download again to get the new version.</p>}
