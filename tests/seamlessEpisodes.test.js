@@ -245,3 +245,10 @@ test('no-watermark scenes: 20 credits each, never more than the episode, free on
   assert.match(route, /if \(clean && single && episodePrice > 0\)/);
   assert.match(route, /legacyKey/, 'cuts paid under the old key still re-download free');
 });
+
+test('re-linking at video time never makes a finished scene look unmade after a refresh', () => {
+  const route = read('../app/api/generate/route.js');
+  const relink = route.slice(route.indexOf('const ref = await makeHandoff(link);'), route.indexOf('notices.push(`This scene now starts'));
+  assert.match(relink, /keyframe_url: ref, keyframe_approved: true \}/);
+  assert.doesNotMatch(relink, /keyframe_at:/);
+});

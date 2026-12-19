@@ -678,7 +678,10 @@ export async function POST(request) {
           if (ref) {
             firstFrame = ref;
             continuing = true;
-            await updateRows('scenes', { id: `eq.${sceneId}` }, { keyframe_url: ref, keyframe_approved: true, keyframe_at: new Date().toISOString() });
+            // keyframe_at is left alone: this take (already recorded) is made
+            // from this picture, and a picture newer than the scene's newest
+            // take reads as "new picture, make it move" after a refresh.
+            await updateRows('scenes', { id: `eq.${sceneId}` }, { keyframe_url: ref, keyframe_approved: true });
             notices.push(`This scene now starts on the exact last frame of ${link.label}, so they play as one.`);
           }
         }
