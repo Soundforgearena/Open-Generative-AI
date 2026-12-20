@@ -110,6 +110,7 @@
     "@supabase/ssr": "^0.12.6",
     "@supabase/supabase-js": "^2.109.0",
     "axios": "^1.7.0",
+    "mp4-muxer": "^5.2.2",
     "next": "^15.5.28",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",

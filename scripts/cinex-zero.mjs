@@ -15,7 +15,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { planProduction } from '../lib/maestro/showrunner.js';
 import { buildBible, bibleSheetSvg } from '../lib/maestro/production-bible.js';
-import { characterSheetSvg } from '../lib/maestro/characters.js';
+import { characterPackage, characterSheetSvg } from '../lib/maestro/character-package.js';
 import { createFileStore } from '../lib/maestro/skill-memory.js';
 import { quoteProduction } from '../lib/maestro/pricing.js';
 import { renderEpisode } from '../lib/maestro/zero/render.js';
@@ -77,6 +77,16 @@ const bible = buildBible(plan);
 await writeFile(path.join(outDir, 'production-bible.json'), JSON.stringify(bible, null, 2));
 await sharp(Buffer.from(bibleSheetSvg(bible))).png().toFile(path.join(outDir, 'production-bible.png'));
 for (const c of bible.characters) await sharp(Buffer.from(characterSheetSvg(c.rig))).png().toFile(path.join(outDir, `character-${c.id}.png`));
+// The full character package (turnaround, expressions, mouth shapes, hands,
+// poses, wardrobe) for every cast member, drawn from the same rigs.
+await mkdir(path.join(outDir, 'characters'), { recursive: true });
+for (const c of plan.cast) {
+  const pkg = characterPackage({ rig: c.rig, asset_id: c.asset_id, version: c.asset_version });
+  for (const [sheet, svg] of Object.entries(pkg.sheets)) await sharp(Buffer.from(svg)).png().toFile(path.join(outDir, 'characters', `${c.id}-${sheet}.png`));
+  const { sheets, ...meta } = pkg;
+  void sheets;
+  await writeFile(path.join(outDir, 'characters', `${c.id}-package.json`), JSON.stringify(meta, null, 2));
+}
 
 const quote = quoteProduction(plan, { mode: 'zero' });
 await writeFile(path.join(outDir, 'quote-zero.json'), JSON.stringify(quote, null, 2));

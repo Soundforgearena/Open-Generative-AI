@@ -8,14 +8,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { planProduction, GENRES } from '@/lib/maestro/showrunner';
 import { buildBible, bibleSheetSvg, verifyContinuity } from '@/lib/maestro/production-bible';
-import { characterSheetSvg } from '@/lib/maestro/characters';
+import { characterSheetSvg } from '@/lib/maestro/character-package';
 import { compileShot, sampleShot } from '@/lib/maestro/toon/timeline';
 import { frameSvg } from '@/lib/maestro/toon/frame';
 import { recordEvent, normalizeMemory, levelFor } from '@/lib/maestro/skill-memory';
 import { COURSES, gradeLesson, academyProgress } from '@/lib/maestro/academy';
 import { quoteProduction, checkSpend } from '@/lib/maestro/pricing';
 import { applyDirectorDialogue, maestroDialogueInput, normalizeMaestroDialogue } from '@/lib/maestro/director-dialogue';
-import { getDirectorPricing, requestMaestroDialogue } from '@/lib/cinexvideo-client';
+import { maestroConceptText, normalizeMaestroConcept } from '@/lib/maestro/director-concept';
+import { getDirectorPricing, requestMaestroConcept, requestMaestroDialogue, saveBlobToDevice } from '@/lib/cinexvideo-client';
+import CharacterStudio from './CharacterStudio';
 
 // Paid cloud dialogue is offered only where the server mode is switched on.
 const directorDialogueEnabled = process.env.NEXT_PUBLIC_CINEX_MAESTRO_DIRECTOR === 'on';
@@ -24,10 +26,11 @@ const MEMORY_KEY = 'cinex.maestro.memory.v1';
 const DRAFT_KEY = 'cinex.maestro.draft.v1';
 const TABS = [
   ['showrunner', 'Showrunner'],
+  ['characters', 'Character Studio'],
   ['bible', 'Production Bible'],
   ['toon', 'Toon Studio'],
   ['academy', 'Academy'],
-  ['zero', 'CINEX ZERO & pricing'],
+  ['zero', 'Download my video'],
 ];
 
 const DEFAULT_INPUT = {
@@ -117,6 +120,7 @@ export default function MaestroStudio() {
         {levelFor(memory.xp).title} · {memory.xp} XP · Academy {academyProgress(memory).percent}%
       </p>
       {tab === 'showrunner' && <ShowrunnerPanel input={input} setInput={setInput} plan={plan} setPlan={setPlan} makePlan={makePlan} feedback={feedback} record={record} />}
+      {tab === 'characters' && <CharacterStudio input={input} setInput={setInput} plan={plan} makePlan={makePlan} />}
       {tab === 'bible' && plan && <BiblePanel plan={plan} />}
       {tab === 'toon' && plan && <ToonPanel plan={plan} />}
       {tab === 'academy' && plan && <AcademyPanel plan={plan} memory={memory} record={record} />}
@@ -129,6 +133,7 @@ function ShowrunnerPanel({ input, setInput, plan, setPlan, makePlan, feedback, r
   const setCast = (i, key, value) => setInput((s) => ({ ...s, cast: s.cast.map((c, j) => (j === i ? { ...c, [key]: value } : c)) }));
   return (
     <section className="maestro-panel">
+      {directorDialogueEnabled && <DirectorConcept input={input} setInput={setInput} makePlan={makePlan} />}
       <form
         className="maestro-form"
         onSubmit={(e) => {
@@ -225,6 +230,69 @@ function ShowrunnerPanel({ input, setInput, plan, setPlan, makePlan, feedback, r
         </div>
       )}
     </section>
+  );
+}
+
+function DirectorConcept({ input, setInput, makePlan }) {
+  const [idea, setIdea] = useState('');
+  const [state, setState] = useState({ step: 'idle' });
+  const quote = async () => {
+    if (!idea.trim() && !input.premise.trim()) return setState({ step: 'error', message: 'Type your idea first.' });
+    setState({ step: 'pricing' });
+    try {
+      const prices = await getDirectorPricing();
+      if (!prices?.maestro_concept) return setState({ step: 'error', message: 'The AI Director is not available right now.' });
+      return setState({ step: 'confirm', price: prices.maestro_concept });
+    } catch (e) {
+      return setState({ step: 'error', message: e.status === 401 ? 'Sign in to use the AI Director.' : e.message });
+    }
+  };
+  const run = async () => {
+    setState((s) => ({ ...s, step: 'working' }));
+    try {
+      const raw = await requestMaestroConcept(maestroConceptText({ idea, ...input }));
+      const c = normalizeMaestroConcept(raw);
+      if (!c) return setState({ step: 'error', message: 'The AI Director answer could not be used. Nothing changed.' });
+      const next = { ...input, premise: c.premise, genre: c.genre, episodes: c.episodes, episodeSeconds: c.episodeSeconds, cast: c.cast.length ? c.cast : input.cast };
+      setInput(next);
+      makePlan(next);
+      return setState({ step: 'done', concept: c });
+    } catch (e) {
+      return setState({ step: 'error', message: e.message });
+    }
+  };
+  return (
+    <div className="maestro-director">
+      <label>
+        Your idea, in your own words
+        <textarea rows={2} maxLength={1500} value={idea} placeholder="Two rival food-truck owners have to team up when a storm traps them at a night market" onChange={(e) => setIdea(e.target.value)} />
+      </label>
+      {state.step === 'confirm' ? (
+        <div className="maestro-row">
+          <button type="button" className="maestro-primary" onClick={run}>Fill it in (up to {state.price.max_credits} credits, usually {state.price.typical_credits})</button>
+          <button type="button" onClick={() => setState({ step: 'idle' })}>Cancel</button>
+        </div>
+      ) : (
+        <button type="button" disabled={state.step === 'pricing' || state.step === 'working'} onClick={quote}>
+          {state.step === 'working' ? 'The AI Director is working on your idea…' : 'Let the AI Director fill this in: premise, cast and looks (paid, price shown first)'}
+        </button>
+      )}
+      {state.step === 'error' && <p className="maestro-muted">{state.message}</p>}
+      {state.step === 'done' && (
+        <div className="maestro-banner">
+          <strong>{state.concept.title}</strong>
+          {state.concept.tone && <p className="maestro-muted">{state.concept.tone}</p>}
+          {state.concept.episodeIdeas.length > 0 && (
+            <ol>
+              {state.concept.episodeIdeas.map((e, i) => (
+                <li key={i}><b>{e.title}</b>: {e.idea}</li>
+              ))}
+            </ol>
+          )}
+          <p className="maestro-muted">Everything below is filled in. Change anything, then plan your show. Open Character Studio to fine-tune the cast.</p>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -450,62 +518,109 @@ function ZeroPanel({ plan }) {
   const [mode, setMode] = useState('zero');
   const [cloudVoice, setCloudVoice] = useState(false);
   const [cloudRender, setCloudRender] = useState(false);
+  const [episode, setEpisode] = useState(plan.episodes[0]?.number || 1);
+  const [job, setJob] = useState({ step: 'idle' });
+  const abort = useRef(null);
   const quote = useMemo(() => quoteProduction(plan, { mode, options: { cloudVoice, cloudRender } }), [plan, mode, cloudVoice, cloudRender]);
   const spend = checkSpend({ quoteCredits: quote.total_credits });
-  const download = () => {
-    const blob = new Blob([JSON.stringify(plan, null, 2)], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = 'cinex-plan.json';
-    a.click();
-    URL.revokeObjectURL(a.href);
+  useEffect(() => () => abort.current?.abort(), []);
+
+  const make = async () => {
+    const controller = new AbortController();
+    abort.current = controller;
+    const started = Date.now();
+    setJob({ step: 'working', percent: 0, label: 'Getting ready…' });
+    try {
+      const { renderEpisodeInBrowser } = await import('@/lib/maestro/zero/browser-render');
+      const result = await renderEpisodeInBrowser(plan, {
+        episode,
+        signal: controller.signal,
+        onProgress: ({ stage, done, total }) => {
+          if (stage !== 'frames') return;
+          const percent = Math.round((done / Math.max(1, total)) * 100);
+          const elapsed = (Date.now() - started) / 1000;
+          const left = done > 12 ? Math.max(0, Math.round((elapsed / done) * (total - done))) : null;
+          setJob({ step: 'working', percent, label: left === null ? 'Drawing your episode…' : `Drawing your episode… about ${left < 60 ? `${left} s` : `${Math.ceil(left / 60)} min`} left` });
+        },
+      });
+      const ep = plan.episodes.find((e) => e.number === episode);
+      const name = `${plan.series.title} - Episode ${episode} - ${ep?.title || ''}`.replace(/[^a-z0-9 \-]+/gi, '').trim();
+      saveBlobToDevice(result.blob, `${name}.mp4`);
+      setJob({ step: 'done', seconds: Math.round(result.seconds) });
+    } catch (e) {
+      if (e?.name === 'AbortError') return setJob({ step: 'idle' });
+      setJob({ step: 'error', message: e.message || 'The video could not be made.' });
+    }
+    return undefined;
   };
+
   return (
     <section className="maestro-panel">
-      <p className="maestro-banner">Pricing proposal for review. Nothing on this tab charges you or changes existing prices.</p>
-      <div className="maestro-row">
-        {['zero', 'hybrid', 'cloud'].map((m) => (
-          <label key={m} className="maestro-inline">
-            <input type="radio" name="mode" checked={mode === m} onChange={() => setMode(m)} /> {m === 'zero' ? 'CINEX ZERO (local, free)' : m === 'hybrid' ? 'Hybrid' : 'Cloud'}
-          </label>
-        ))}
-      </div>
-      {mode === 'hybrid' && (
+      <div className="maestro-download">
+        <h2>Download my video (free)</h2>
+        <p className="maestro-muted">Your episode is made right here on this device. Nothing is uploaded and nothing is charged. Keep this page open while it works.</p>
         <div className="maestro-row">
-          <label className="maestro-inline"><input type="checkbox" checked={cloudRender} onChange={(e) => setCloudRender(e.target.checked)} /> Render in the cloud</label>
-          <label className="maestro-inline"><input type="checkbox" checked={cloudVoice} onChange={(e) => setCloudVoice(e.target.checked)} /> Cloud voices</label>
+          <label>
+            Episode
+            <select value={episode} disabled={job.step === 'working'} onChange={(e) => setEpisode(Number(e.target.value))}>
+              {plan.episodes.map((e) => (
+                <option key={e.number} value={e.number}>Episode {e.number}: {e.title}</option>
+              ))}
+            </select>
+          </label>
         </div>
-      )}
-      <table className="maestro-quote">
-        <thead>
-          <tr><th>Item</th><th>Basis</th><th>Our cost</th><th>Credits</th></tr>
-        </thead>
-        <tbody>
-          {quote.lines.map((l, i) => (
-            <tr key={i}>
-              <td>{l.item}</td>
-              <td>{l.basis}</td>
-              <td>{l.cost_cents === null ? '—' : `$${(l.cost_cents / 100).toFixed(2)}`}</td>
-              <td>{l.credits}</td>
-            </tr>
+        {job.step === 'working' ? (
+          <div className="maestro-progress">
+            <div className="maestro-progress-bar"><span style={{ width: `${job.percent}%` }} /></div>
+            <p className="maestro-muted">{job.percent}% · {job.label}</p>
+            <button type="button" onClick={() => abort.current?.abort()}>Cancel</button>
+          </div>
+        ) : (
+          <button type="button" className="maestro-primary maestro-big" onClick={make}>Download my video</button>
+        )}
+        {job.step === 'done' && <p className="maestro-banner">Your {job.seconds}-second episode is saved to your device.</p>}
+        {job.step === 'error' && <p className="maestro-banner">{job.message}</p>}
+        <p className="maestro-muted">Characters speak in their cartoon voices, with subtitles. Fully spoken voices are coming with cloud voices.</p>
+      </div>
+
+      <details>
+        <summary>Pricing proposal (for review, nothing here charges you)</summary>
+        <div className="maestro-row">
+          {['zero', 'hybrid', 'cloud'].map((m) => (
+            <label key={m} className="maestro-inline">
+              <input type="radio" name="mode" checked={mode === m} onChange={() => setMode(m)} /> {m === 'zero' ? 'CINEX ZERO (on your device, free)' : m === 'hybrid' ? 'Hybrid' : 'Cloud'}
+            </label>
           ))}
-        </tbody>
-        <tfoot>
-          <tr><td colSpan={3}>Total ({quote.runtime_seconds}s of animation)</td><td>{quote.total_credits} credits (${quote.total_usd.toFixed(2)})</td></tr>
-        </tfoot>
-      </table>
-      {quote.warnings.map((w, i) => (
-        <p key={i} className="maestro-muted">{w}</p>
-      ))}
-      <p className="maestro-muted">Spend guard: {spend.reasons.join(' ') || (spend.needsConfirmation ? 'You would be asked to confirm first.' : 'Within your limits.')}</p>
-      <h3>Render the real video on your computer (free)</h3>
-      <ol>
-        <li>Install Node.js 22 and ffmpeg (optional: espeak-ng for spoken voices).</li>
-        <li><button type="button" onClick={download}>Download this plan</button></li>
-        <li>
-          In the CineXVideo source folder run: <code>node scripts/cinex-zero.mjs --plan cinex-plan.json --out my-show</code>
-        </li>
-      </ol>
+        </div>
+        {mode === 'hybrid' && (
+          <div className="maestro-row">
+            <label className="maestro-inline"><input type="checkbox" checked={cloudRender} onChange={(e) => setCloudRender(e.target.checked)} /> Render in the cloud</label>
+            <label className="maestro-inline"><input type="checkbox" checked={cloudVoice} onChange={(e) => setCloudVoice(e.target.checked)} /> Cloud voices</label>
+          </div>
+        )}
+        <table className="maestro-quote">
+          <thead>
+            <tr><th>Item</th><th>Basis</th><th>Our cost</th><th>Credits</th></tr>
+          </thead>
+          <tbody>
+            {quote.lines.map((l, i) => (
+              <tr key={i}>
+                <td>{l.item}</td>
+                <td>{l.basis}</td>
+                <td>{l.cost_cents === null ? '—' : `$${(l.cost_cents / 100).toFixed(2)}`}</td>
+                <td>{l.credits}</td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr><td colSpan={3}>Total ({quote.runtime_seconds}s of animation)</td><td>{quote.total_credits} credits (${quote.total_usd.toFixed(2)})</td></tr>
+          </tfoot>
+        </table>
+        {quote.warnings.map((w, i) => (
+          <p key={i} className="maestro-muted">{w}</p>
+        ))}
+        <p className="maestro-muted">Spend guard: {spend.reasons.join(' ') || (spend.needsConfirmation ? 'You would be asked to confirm first.' : 'Within your limits.')}</p>
+      </details>
     </section>
   );
 }

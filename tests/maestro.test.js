@@ -299,3 +299,130 @@ test('the maestro_dialogue Director price keeps the platform margin', async () =
     assert.ok(typicalDirectorCredits('maestro_dialogue', model) <= max);
   }
 });
+
+// ------------------------------------------------------------ professional characters (v2)
+
+test('rig v2 fields are clamped, enums enforced, and unsafe references dropped', async () => {
+  const rig = normalizeRig({
+    name: 'Dev',
+    face: { shape: 'triangle', nose: 'straight', facialHair: 'beard', lashes: 'yes' },
+    build: { shoulders: 9, hips: -1 },
+    outfit: { bottom: { style: 'kilt' }, shoes: { style: 'boots' } },
+    voice: { accent: 'martian', delivery: 'dry' },
+    acting: { energy: 7, walk: 'moonwalk', signature: 'wave' },
+    wardrobe: [{ name: 'Night out', outfit: { top: { style: 'suit', color: '#22223b' } } }, 'junk'],
+    references: [{ url: 'javascript:alert(1)' }, { url: 'https://example.com/a.png', kind: 'turnaround' }, { url: `local:${'a'.repeat(64)}`, source: 'upload' }],
+  });
+  assert.equal(rig.face.shape, 'oval');
+  assert.equal(rig.face.nose, 'straight');
+  assert.equal(rig.face.lashes, true);
+  assert.equal(rig.build.shoulders, 1.3);
+  assert.equal(rig.build.hips, 0.8);
+  assert.equal(rig.outfit.bottom.style, 'pants');
+  assert.equal(rig.outfit.shoes.style, 'boots');
+  assert.equal(rig.voice.accent, 'us');
+  assert.equal(rig.voice.delivery, 'dry');
+  assert.equal(rig.acting.energy, 1);
+  assert.equal(rig.acting.walk, 'relaxed');
+  assert.equal(rig.wardrobe.length, 1);
+  assert.equal(rig.references.length, 2);
+  const { withWardrobe } = await import('../lib/maestro/characters.js');
+  assert.equal(withWardrobe(rig, rig.wardrobe[0].id).outfit.top.style, 'suit');
+});
+
+test('character art draws every view, pose and expression deterministically', async () => {
+  const { EXPRESSIONS, POSES, VIEWS } = await import('../lib/maestro/characters.js');
+  const rig = generateRig({ name: 'Juno', role: 'courier', seed: 's' });
+  for (const view of VIEWS) for (const pose of POSES) {
+    const svg = characterSvg(rig, { view, pose, expression: EXPRESSIONS[(view.length + pose.length) % EXPRESSIONS.length], mouth: { shape: 'A', open: 0.7 } });
+    assert.ok(svg.startsWith('<g ') && !svg.includes('NaN') && !svg.includes('undefined'), `${view}/${pose}`);
+  }
+  const state = { view: 'three', pose: 'talk', expression: 'sarcastic', gesture: 0.3 };
+  assert.equal(characterSvg(rig, state), characterSvg(rig, state), 'same input, same frame');
+});
+
+test('the character package has every sheet and both profiles', async () => {
+  const { characterPackage } = await import('../lib/maestro/character-package.js');
+  const asset = createCharacterAsset({ rig: { ...generateRig({ name: '<b>Otis</b>', role: 'friend', seed: 'p' }), wardrobe: [{ name: 'Work' }] } });
+  const pkg = characterPackage(asset);
+  for (const k of ['model', 'turnaround', 'expressions', 'mouth_shapes', 'hands', 'poses', 'wardrobe']) {
+    assert.ok(pkg.sheets[k].startsWith('<svg'), k);
+    assert.ok(!pkg.sheets[k].includes('<b>'), `${k} escapes names`);
+    assert.ok(!pkg.sheets[k].includes('NaN'), `${k} has no NaN`);
+  }
+  assert.equal(pkg.hash, asset.hash);
+  assert.ok(pkg.voice_profile.espeak_language.startsWith('en'));
+  assert.ok(['low-key', 'natural', 'big'].includes(pkg.acting_profile.energy_label));
+});
+
+test('one-of-a-kind looks: copies are refused, options differ, famous names blocked', async () => {
+  const { checkUnique, lookFingerprint, lookOptions, lookVector, lookDistance, nameAllowed, MIN_LOOK_DISTANCE } = await import('../lib/maestro/uniqueness.js');
+  const registered = Array.from({ length: 60 }, (_, i) => {
+    const r = generateRig({ name: `X${i}`, role: 'courier', seed: `u${i}` });
+    return { fingerprint: lookFingerprint(r), vector: lookVector(r) };
+  });
+  const taken = generateRig({ name: 'X3', role: 'courier', seed: 'u3' });
+  assert.equal(checkUnique({ ...taken, name: 'Someone Else', goal: 'different story' }, registered).unique, false, 'renaming is not a new look');
+  assert.equal(checkUnique({ ...taken, outfit: { ...taken.outfit, top: { ...taken.outfit.top, color: '#ff0000' } } }, registered).unique, false, 'one colour change is not enough');
+  const options = lookOptions({ name: 'Juno', role: 'courier', seed: 's', registered });
+  assert.equal(options.length, 4);
+  for (const o of options) assert.ok(checkUnique(o, registered).unique);
+  for (let i = 0; i < options.length; i += 1) for (let j = i + 1; j < options.length; j += 1) assert.ok(lookDistance(lookVector(options[i]), lookVector(options[j])) >= MIN_LOOK_DISTANCE);
+  assert.equal(nameAllowed('Homer  Simpson!').ok, false);
+  assert.equal(nameAllowed('Mario').ok, false);
+  assert.equal(nameAllowed('Mario Lopez').ok, true);
+  assert.equal(nameAllowed('Juno Park').ok, true);
+});
+
+test('AI Director concepts and characters are normalised to safe rigs', async () => {
+  const { normalizeMaestroConcept, normalizeMaestroCharacter, MAESTRO_CONCEPT_SCHEMA } = await import('../lib/maestro/director-concept.js');
+  assert.equal(normalizeMaestroConcept({ premise: '' }), null);
+  const c = normalizeMaestroConcept({
+    title: 'Night Market', premise: 'Two rivals must team up.', genre: 'horror', episodes: 40, episode_seconds: 999, tone: 'warm',
+    cast: [{ name: 'Rosa', role: 'chef', look: { presents: 'feminine', hair_style: 'mohawk', top_color: 'red', skin_tone: 'deep', accessory: 'bag', energy: 'big' } }, { name: '' }],
+    episode_ideas: [{ title: 'One', idea: 'Storm hits.' }],
+  });
+  assert.equal(c.genre, '');
+  assert.equal(c.episodes, 6);
+  assert.equal(c.episodeSeconds, 120);
+  assert.equal(c.cast.length, 1);
+  assert.equal(c.cast[0].rig.hair.style, 'short');
+  assert.equal(c.cast[0].rig.outfit.top.color, '#2e86ab');
+  assert.equal(c.cast[0].rig.accessory, 'bag');
+  assert.equal(c.cast[0].rig.acting.energy, 0.85);
+  assert.equal(normalizeMaestroCharacter({ character: { name: 'Lee', role: 'pilot', look: {} } }).rig.name, 'Lee');
+  // Strict structured output: every object lists all its keys as required.
+  const walk = (s) => {
+    if (s.type === 'object') {
+      assert.deepEqual([...s.required].sort(), Object.keys(s.properties).sort());
+      Object.values(s.properties).forEach(walk);
+    }
+    if (s.type === 'array') walk(s.items);
+  };
+  walk(MAESTRO_CONCEPT_SCHEMA);
+});
+
+test('the Maestro concept and character Director prices keep the platform margin', async () => {
+  const { DIRECTOR_TOKEN_BUDGET, DIRECTOR_MARGIN_BPS, maxDirectorCredits, tokenCostCents, typicalDirectorCredits } = await import('../lib/billing/director-pricing.js');
+  for (const kind of ['maestro_concept', 'maestro_character']) {
+    const b = DIRECTOR_TOKEN_BUDGET[kind];
+    assert.ok(b, kind);
+    for (const model of ['gpt-6.2-sol', 'gpt-6.1-terra', 'unknown-model']) {
+      const worst = tokenCostCents(model, { inputTokens: b.input, outputTokens: b.output });
+      const max = maxDirectorCredits(kind, model);
+      assert.ok(max * NET_CENTS_PER_CREDIT * (1 - DIRECTOR_MARGIN_BPS / 10000) >= worst - 1e-6, `${kind} ${model}`);
+      assert.ok(typicalDirectorCredits(kind, model) <= max);
+    }
+  }
+});
+
+test('the in-browser renderer builds the same timeline and audio mix without a server', async () => {
+  const { buildEpisodeTimeline } = await import('../lib/maestro/zero/browser-render.js');
+  const plan = planProduction({ premise: 'A courier finds a talking cat in a box.', cast: CAST, episodes: 1, episodeSeconds: 30, seed: 'b' });
+  const tl = buildEpisodeTimeline(plan, 1);
+  assert.ok(tl.total > 10 && tl.shots.length > 1);
+  assert.ok(Math.abs(tl.mix.length / 44100 - tl.total) < 0.1);
+  let peak = 0;
+  for (const v of tl.mix) peak = Math.max(peak, Math.abs(v));
+  assert.ok(peak > 0.05 && peak <= 1);
+});
