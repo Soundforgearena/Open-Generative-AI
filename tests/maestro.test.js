@@ -552,3 +552,29 @@ test('a recorded scene is cut back into its lines at the pauses', async () => {
   const voices = voicesFromSceneTakes(plan, 1, [{ sceneId: sc.id, samples: pcm, sampleRate: sr }]);
   assert.equal(Object.keys(voices).length, sc.lines.filter((l) => l.text.trim()).length);
 });
+
+test('voiced hand-off: one speaker per speaking scene, voices placed inside their scene', async () => {
+  const { studioVoicedEpisodePlan, dialogueLayout, STUDIO_SCENES_MAX, VOICE_LEAD_MS } = await import('../lib/maestro/studio-handoff.js');
+  const { normalizeDirectorPlan } = await import('../lib/director/plan-normalize.js');
+  for (const s of [30, 60, 90]) {
+    const plan = planProduction({ premise: 'A courier finds a talking cat in a box.', cast: CAST, episodes: 1, episodeSeconds: s, seed: `vh${s}` });
+    const lineSeconds = Object.fromEntries(plan.episodes[0].scenes.flatMap((sc) => sc.lines).map((l, i) => [l.id, 1 + (i % 3) * 0.8]));
+    const v = studioVoicedEpisodePlan(plan, 1, lineSeconds);
+    const norm = normalizeDirectorPlan(v.plan);
+    assert.equal(norm.scenes.length, v.windows.length, 'every window keeps its scene');
+    assert.ok(norm.scenes.length <= STUDIO_SCENES_MAX);
+    for (let i = 0; i < v.windows.length; i += 1) {
+      const w = v.windows[i];
+      assert.equal(w.endMs - w.startMs, norm.scenes[i].duration_seconds * 1000);
+      if (i) assert.equal(w.startMs, v.windows[i - 1].endMs, 'windows are back to back');
+    }
+    const placed = dialogueLayout(v.windows, lineSeconds);
+    for (const p of placed) {
+      const w = v.windows.find((x) => x.lineIds.includes(p.lineId));
+      assert.ok(p.atMs >= w.startMs + VOICE_LEAD_MS - 1 && p.atMs + lineSeconds[p.lineId] * 1000 <= w.endMs + 1, `line ${p.lineId} fits its scene`);
+    }
+    const all = plan.episodes[0].scenes.flatMap((sc) => sc.lines).filter((l) => l.text.trim()).length;
+    assert.equal(placed.length + v.dropped, all);
+    assert.equal(v.dropped, 0, `${s} s episode keeps every line`);
+  }
+});

@@ -553,10 +553,12 @@ function StudioHandoff({ plan }) {
     );
   }
 
+  const voices = estimate.step === 'ready' ? estimate.voices : null;
   const send = async () => {
     setSent({ step: 'working' });
     try {
-      const r = await maestroStudio('create', { plan, video_tier: tier, aspect_ratio: aspect });
+      const { newRequestKey } = await import('@/lib/maestro/zero/final-voice-browser');
+      const r = await maestroStudio('create', { plan, video_tier: tier, aspect_ratio: aspect, idempotency_key: newRequestKey() });
       setSent({ step: 'done', ...r });
     } catch (e) {
       setSent({ step: 'error', message: e.message || 'Your show could not be sent to the Studio.' });
@@ -566,7 +568,7 @@ function StudioHandoff({ plan }) {
   return (
     <div className="maestro-download">
       <h2>Make the finished episode</h2>
-      <p className="maestro-muted">Each scene is made with AI video and drawn from your cast sheet, so the characters look the same in every shot. Sending your show to the Studio is free. You see each price again and confirm it there before anything is made.</p>
+      <p className="maestro-muted">Each scene is made with AI video and drawn from your cast sheet, so the characters look the same in every shot.{FINAL_VOICES_ON ? ' Your characters\u2019 voices are recorded first, and every speaking shot is lip-synced to them.' : ''}</p>
       <div className="maestro-row">
         <label>
           Video quality
@@ -593,20 +595,21 @@ function StudioHandoff({ plan }) {
             {estimate.episodes.map((e) => (
               <tr key={e.number}><td>Episode {e.number}</td><td>{e.scenes}</td><td>{e.seconds} s</td><td>{e.credits.toLocaleString()} credits (${e.usd.toFixed(2)})</td></tr>
             ))}
+            {voices && <tr><td>Voices (all episodes)</td><td /><td /><td>{voices.typical_credits.toLocaleString()} credits (never more than {voices.max_credits.toLocaleString()})</td></tr>}
             <tr><td><strong>Whole show</strong></td><td /><td /><td><strong>{estimate.total_credits.toLocaleString()} credits (${(estimate.total_credits / 100).toFixed(2)})</strong></td></tr>
           </tbody>
         </table>
       )}
       {sent.step === 'done' ? (
         <div className="maestro-banner">
-          <p>Your show is in the Studio as {sent.episodes.length} episode{sent.episodes.length === 1 ? '' : 's'}.{sent.cast_sheet ? ' Your cast sheet is attached, so every picture is drawn from it.' : ''}</p>
+          <p>Your show is in the Studio as {sent.episodes.length} episode{sent.episodes.length === 1 ? '' : 's'}.{sent.voiced ? ` The voices are recorded${sent.voice_credits_charged != null ? ` (${sent.voice_credits_charged} credits)` : ''}.` : ''}{sent.cast_sheet ? ' Every picture is drawn from your cast sheet.' : ''} Press Make my episode in the Studio to make the pictures and video.</p>
           {sent.episodes.map((e) => (
             <Link key={e.project_id} className="cinex-route-primary" href={`/studio?project=${encodeURIComponent(e.project_id)}&welcome=1`}>Open episode {e.number} in the Studio</Link>
           ))}
         </div>
       ) : (
         <button type="button" className="maestro-primary maestro-big" disabled={sent.step === 'working' || estimate.step !== 'ready'} onClick={send}>
-          {sent.step === 'working' ? 'Sending to the Studio…' : 'Send my show to the Studio (free)'}
+          {sent.step === 'working' ? (voices ? 'Recording the voices and building your episodes… (about a minute)' : 'Sending to the Studio…') : voices ? `Record the voices and send to the Studio (about ${voices.typical_credits} credits)` : 'Send my show to the Studio (free)'}
         </button>
       )}
       {sent.step === 'error' && <p className="maestro-banner">{sent.message}</p>}
