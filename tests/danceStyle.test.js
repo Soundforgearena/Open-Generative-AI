@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { choreographyLines, danceStyleBrief, danceStyleFor, normalizeDanceStyle, readDanceStyle } from '../lib/music/dance-style.js';
 import { beatDancePrompt } from '../lib/music/beat-dance.js';
+import { LIBRARY_VERSION } from '../lib/music/dance-library.js';
 
 const AMAPIANO = {
-  genre: 'Amapiano', scene: 'Johannesburg township parties', confidence: 'high',
-  moves: ['knees bent, slow side-to-side shuffle on the log drum', 'shoulder bounce with relaxed arms', 'heel-toe footwork low to the ground'],
+  style: 'amapiano', genre: 'Amapiano', scene: 'Johannesburg township parties', confidence: 'high',
+  moves: ['Log-drum bounce', 'Vosho', 'made-up spin move'],
   feel: 'laid-back and smooth', avoid: ['twerking', 'ballroom spins'],
 };
 
@@ -20,9 +21,11 @@ test('the brief carries the track facts and asks for current, culture-true moves
 
 test('a style becomes choreography lines in the dance prompt', () => {
   const lines = choreographyLines(AMAPIANO);
-  assert.match(lines, /^Choreography: Amapiano as danced in Johannesburg township parties, laid-back and smooth\./);
-  assert.match(lines, /log drum/);
-  assert.match(lines, /Not: twerking, ballroom spins\./);
+  assert.match(lines, /^Choreography: Amapiano as danced in Johannesburg township parties\. Feel: laid-back and smooth\./);
+  assert.match(lines, /Log-drum bounce: shoulders and knees bounce softly on the log drum/);
+  assert.match(lines, /Vosho: /);
+  assert.doesNotMatch(lines, /made-up spin move/);
+  assert.match(lines, /Not: fast hyper jumping, anything sexual, twerking, ballroom spins\./);
   const p = beatDancePrompt({ scenePrompt: 'crowd dancing', bpm: 112, style: AMAPIANO });
   assert.match(p, /dance to @audio1/);
   assert.match(lines, /done cleanly in unison/);
@@ -33,8 +36,12 @@ test('a style becomes choreography lines in the dance prompt', () => {
 
 test('unusable answers are dropped', () => {
   assert.equal(normalizeDanceStyle(null), null);
+  // A style outside the library is dropped.
   assert.equal(normalizeDanceStyle({ genre: 'x', moves: ['one'] }), null);
-  assert.equal(normalizeDanceStyle({ ...AMAPIANO, moves: AMAPIANO.moves.map((m) => `${m}"`) }).moves[0].includes('"'), false);
+  assert.equal(normalizeDanceStyle({ ...AMAPIANO, style: 'party' }), null);
+  // Invented moves never get through; too few real ones -> the style's own.
+  const fill = normalizeDanceStyle({ ...AMAPIANO, moves: ['the sprinkler'] });
+  assert.deepEqual(fill.moves.map((m) => m.name), ['Log-drum bounce', 'Gwara Gwara', 'Vosho']);
 });
 
 test('read fails open and parses a structured answer', async () => {
@@ -53,6 +60,7 @@ test('one style per song, saved on the project so every dance shot agrees', asyn
   assert.equal(style.genre, 'Amapiano');
   assert.equal(saved[0][2].visual_identity.dance_style.song_id, 's1');
   assert.equal(saved[0][2].visual_identity.style, 'Music video');
+  assert.equal(saved[0][2].visual_identity.dance_style.library, LIBRARY_VERSION);
   const again = await danceStyleFor({ project: { ...project, visual_identity: saved[0][2].visual_identity }, song: { id: 's1' }, read });
   assert.equal(again.genre, 'Amapiano');
   assert.equal(reads, 1);
