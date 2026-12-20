@@ -99,7 +99,10 @@ test('music-video takes perform with artist energy; episodes stay story-driven',
   assert.ok(mv.includes(ARTIST_ENERGY_RULE));
   assert.ok(!ep.includes(ARTIST_ENERGY_RULE));
   assert.doesNotMatch(HUMAN_MOTION_RULE, /feet planted|calm five/);
-  assert.match(performPrompt(''), /swagger/);
+  // Presence, not mugging (owner 2026-12-20: the swagger direction read as corny).
+  assert.match(performPrompt(''), /star presence/);
+  assert.doesNotMatch(performPrompt(''), /swagger|head nods|shoulders bounce/);
+  assert.match(ARTIST_ENERGY_RULE, /never over-acting/);
   assert.ok(performPrompt('with fierce pride').length <= 130);
 });
 

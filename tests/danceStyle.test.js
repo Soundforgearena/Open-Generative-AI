@@ -24,7 +24,8 @@ test('a style becomes choreography lines in the dance prompt', () => {
   assert.match(lines, /log drum/);
   assert.match(lines, /Not: twerking, ballroom spins\./);
   const p = beatDancePrompt({ scenePrompt: 'crowd dancing', bpm: 112, style: AMAPIANO });
-  assert.match(p, /Everyone dances to @audio1/);
+  assert.match(p, /dance to @audio1/);
+  assert.match(lines, /done cleanly in unison/);
   assert.match(p, /Choreography: Amapiano/);
   assert.ok(p.length <= 3900);
   assert.doesNotMatch(beatDancePrompt({ scenePrompt: 'crowd dancing' }), /Choreography/);
@@ -68,7 +69,8 @@ test('the generate route reads the style only for beat dance shots', async () =>
 
 test('cool moves, but human ones; the Director plans spectacular music videos', async () => {
   const b = danceStyleBrief({});
-  assert.match(b, /showstoppers/);
+  assert.match(b, /Taste matters more than tricks/);
+  assert.doesNotMatch(b, /showstoppers|say "yo!"/);
   assert.match(b, /real weight and balance: no floating/);
   const p = beatDancePrompt({ scenePrompt: 'x'.repeat(5000), bpm: 112, style: AMAPIANO });
   assert.match(p, /Moves are human and physically real/);

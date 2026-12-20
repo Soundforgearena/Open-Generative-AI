@@ -40,7 +40,7 @@ test('story shots star the artists and use their faces; no party fallback', () =
   const rows = timelineToScenes(timeline, { cast, concept });
   assert.deepEqual(rows[0].features, ['lead']);
   assert.match(rows[0].prompt, /lights a candle, featuring Ishan, grey hoodie, in a small church at dusk/);
-  assert.match(rows[1].prompt, /in a small church at dusk like a seasoned artist with attitude and swagger/);
+  assert.match(rows[1].prompt, /in a small church at dusk with real star presence/);
   assert.match(rows[1].prompt, /singing the words "Funeral vibes, we laughing"/);
   const plain = timelineToScenes(timeline, { cast });
   assert.match(plain[0].prompt, /what the words "Funeral vibes, we laughing" are about/);
@@ -113,7 +113,7 @@ test('Director takeover directs each slot: close-ups, epic wides without lip syn
   }, cast);
   const rows = timelineToScenes(timeline, { cast, concept });
   assert.equal(rows[0].lip_sync, true);
-  assert.match(rows[0].prompt, /close-up like a seasoned artist with attitude and swagger, mid-move, hands gesturing below the chin, rain on his shoulders, in a rain-soaked cemetery at dawn, close-up, 85mm, slow push-in/);
+  assert.match(rows[0].prompt, /close-up with real star presence, relaxed and in the moment, riding the groove, hands low and natural, rain on his shoulders, in a rain-soaked cemetery at dawn, close-up, 85mm, slow push-in/);
   assert.equal(rows[1].lip_sync, false, 'an epic wide is not lip-synced');
   assert.deepEqual(rows[1].features, ['lead'], 'the singer still stars in the wide');
   assert.match(rows[1].prompt, /^epic wide shot of the artist performing/);
