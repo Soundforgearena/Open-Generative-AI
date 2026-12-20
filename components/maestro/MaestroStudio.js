@@ -113,18 +113,22 @@ export default function MaestroStudio() {
     makePlan(input, next);
   };
 
+  const advancedTabs = TABS.filter(([id]) => id !== 'quick');
   return (
     <div className="maestro">
-      <nav className="maestro-tabs" aria-label="Maestro sections">
-        {TABS.map(([id, label]) => (
-          <button key={id} type="button" className={tab === id ? 'is-active' : ''} onClick={() => setTab(id)}>
-            {label}
-          </button>
-        ))}
-      </nav>
-      <p className="maestro-level">
-        {levelFor(memory.xp).title} · {memory.xp} XP · Academy {academyProgress(memory).percent}%
-      </p>
+      {tab !== 'quick' && (
+        <p className="maestro-row">
+          <button type="button" className="maestro-primary" onClick={() => setTab('quick')}>← Back to Make my cartoon</button>
+          <span className="maestro-level">{levelFor(memory.xp).title} · {memory.xp} XP · Academy {academyProgress(memory).percent}%</span>
+        </p>
+      )}
+      {tab !== 'quick' && (
+        <nav className="maestro-tabs" aria-label="Advanced tools">
+          {advancedTabs.map(([id, label]) => (
+            <button key={id} type="button" className={tab === id ? 'is-active' : ''} onClick={() => setTab(id)}>{label}</button>
+          ))}
+        </nav>
+      )}
       {tab === 'quick' && <QuickCartoon memory={memory} onPlan={(p, inp) => { setPlan(p); setInput((cur) => ({ ...cur, ...inp })); }} />}
       {tab === 'showrunner' && <ShowrunnerPanel input={input} setInput={setInput} plan={plan} setPlan={setPlan} makePlan={makePlan} feedback={feedback} record={record} />}
       {tab === 'characters' && <CharacterStudio input={input} setInput={setInput} plan={plan} makePlan={makePlan} />}
@@ -132,6 +136,16 @@ export default function MaestroStudio() {
       {tab === 'toon' && plan && <ToonPanel plan={plan} />}
       {tab === 'academy' && plan && <AcademyPanel plan={plan} memory={memory} record={record} />}
       {tab === 'zero' && plan && <ZeroPanel plan={plan} />}
+      {tab === 'quick' && (
+        <details className="maestro-advanced">
+          <summary>Advanced tools for showrunners</summary>
+          <nav className="maestro-tabs" aria-label="Advanced tools">
+            {advancedTabs.map(([id, label]) => (
+              <button key={id} type="button" onClick={() => setTab(id)}>{label}</button>
+            ))}
+          </nav>
+        </details>
+      )}
     </div>
   );
 }

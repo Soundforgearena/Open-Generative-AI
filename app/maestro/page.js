@@ -12,11 +12,11 @@ const enabled = process.env.NEXT_PUBLIC_CINEX_MAESTRO === 'on';
 export default function MaestroPage() {
   return (
     <CinexRoutePage
-      eyebrow="CineXVideo Maestro"
-      title="Maestro: your animated show, start to finish"
-      description="The Showrunner plans your series and the Character Studio designs your cast. Check the story for free in a storyboard preview, then make the finished episode with AI video, with the price shown before anything runs."
+      eyebrow="Maestro"
+      title="Make your anime cartoon"
+      description="Add your characters, say what happens, press Make. You see the price first."
     >
-      {enabled ? <MaestroStudio /> : <p className="cinex-demo-indicator">Maestro is in staging and is not open yet.</p>}
+      {enabled ? <MaestroStudio /> : <p className="cinex-demo-indicator">Maestro is not open yet.</p>}
       <Link href="/create" className="cinex-route-secondary-link">Make an AI video instead</Link>
     </CinexRoutePage>
   );
