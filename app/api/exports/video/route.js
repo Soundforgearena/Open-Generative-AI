@@ -190,7 +190,7 @@ export async function POST(request) {
     const readable = takes.map((t) => ({ ...t, url: resolveMedia(t.url, { expiresIn: PROVIDER_TTL_SECONDS }) }));
     // Episodes keep each scene's own sound (dialogue) and duck the music under
     // it; music videos use the song as the whole soundtrack.
-    rendered = await renderFinishedVideo({ takes: readable, soundtrackUrl, watermark: !clean, audioMix: project.lane === 'music_video' ? 'replace' : 'duck', intensities: takes.map((t) => parseShotDirection(scenes.find((sc) => sc.id === t.scene_id)?.shot_direction).intensity), editorPass: !single });
+    rendered = await renderFinishedVideo({ takes: readable, soundtrackUrl, watermark: !clean, audioMix: project.lane === 'music_video' ? 'replace' : 'duck', intensities: takes.map((t) => parseShotDirection(scenes.find((sc) => sc.id === t.scene_id)?.shot_direction).intensity), editorPass: !single, dissolve: project.lane !== 'music_video' });
   } catch (err) {
     if (reservation) {
       const released = await callRpc('release_reservation_v2', { p_reservation_id: reservation.id, p_reason: 'export_failed' });

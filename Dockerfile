@@ -71,6 +71,18 @@ RUN python3 -m venv /opt/whisper/venv \
 ENV LYRIC_TIMING_PYTHON=/opt/whisper/venv/bin/python
 ENV LYRIC_TIMING_MODEL_DIR=/opt/whisper/small
 
+# Lead-vocal separation for lip sync (scripts/vocal_separate.py): the
+# MDX-Net vocal model Kim_Vocal_2 (UVR), pinned to one Hugging Face revision
+# and checked by hash. Runs on the onnxruntime + numpy that faster-whisper
+# already installed in the venv above.
+ARG VOCAL_MODEL_URL=https://huggingface.co/seanghay/uvr_models/resolve/6f4fc0cfb0717c9033ffed12471a53008f145b20/Kim_Vocal_2.onnx
+ARG VOCAL_MODEL_SHA256=ce74ef3b6a6024ce44211a07be9cf8bc6d87728cc852a68ab34eb8e58cde9c8b
+RUN mkdir -p /opt/vocals \
+  && /opt/whisper/venv/bin/python -c "import urllib.request; urllib.request.urlretrieve('${VOCAL_MODEL_URL}', '/opt/vocals/Kim_Vocal_2.onnx')" \
+  && echo "${VOCAL_MODEL_SHA256}  /opt/vocals/Kim_Vocal_2.onnx" | sha256sum -c - \
+  && /opt/whisper/venv/bin/python -c "import onnxruntime, numpy; onnxruntime.InferenceSession('/opt/vocals/Kim_Vocal_2.onnx', providers=['CPUExecutionProvider'])"
+ENV VOCAL_SEPARATION_MODEL=/opt/vocals/Kim_Vocal_2.onnx
+
 RUN groupadd -g 1001 nodejs \
   && useradd -u 1001 -g nodejs -M -s /usr/sbin/nologin nextjs
 
@@ -80,6 +92,7 @@ COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 COPY --from=builder --chown=nextjs:nodejs /app/public ./public
 COPY --from=builder --chown=nextjs:nodejs /app/scripts/lyric_timing.py ./scripts/lyric_timing.py
+COPY --from=builder --chown=nextjs:nodejs /app/scripts/vocal_separate.py ./scripts/vocal_separate.py
 
 USER nextjs
 

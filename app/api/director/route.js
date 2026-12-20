@@ -1,4 +1,7 @@
 import { autoCastFromPhotos, projectFacePhotos } from '../../../lib/music/cast.js';
+import { projectSong } from '../../../lib/music/audio.js';
+import { songBeatGrid } from '../../../lib/music/beat-slice.js';
+import { savedBeat } from '../../../lib/music/beat.js';
 import { callRpc, guard, requireSecret, safeError, insertRows, selectOne, selectRows, updateRows } from '../../../lib/cinexvideo-server';
 import { runDirectorOnce } from '../../../lib/director-idempotency';
 import { blockedMessage, moderate } from '../../../lib/moderation/moderate.js';
@@ -208,8 +211,9 @@ const LANE_BRIEF = {
     'Vary the coverage so no two neighbouring scenes share a shot size or camera move: tight close-up on the voice, low-angle hero wide, 360 orbit around the artist, pull back reveal from the face to the whole location, overhead or drone reveal, handheld push through the crowd, slow-motion detail (hands, hair, fabric, sparks, rain), silhouette against strong backlight. ' +
     'Give the video a hook in the first chorus: one memorable signature image or move the viewer will screenshot, and pay it off bigger in the final chorus. ' +
     'Use contrast for impact: a quiet, intimate pre-chorus before a chorus that explodes in scale, colour and movement; a bridge that changes the look (new palette or location) before the last lift. ' +
-    'Plan at least one show-stopper moment (a crowd that erupts, a dance break, a dramatic weather or light change, a one-take walk-and-sing) and end on a final image that lingers. ' +
+    'Plan at least one show-stopper moment (a dramatic weather or light change, a one-take walk-and-sing, a choreographed dance break by a trained crew) and end on a final image that lingers. ' +
     'Every person moves like a real human: real weight, real balance, no impossible or robotic motion. ' +
+    'Performances have star presence, not pantomime: one clear action per shot, gestures only on key words, no mugging, pointing, clapping or grinning at the camera, no generic party dancing. ' +
     'Leave dialogue empty in every scene: the song is the soundtrack.',
   episode:
     'You are planning one episode of a series. Build it like a scripted drama: a hook in the first scene that poses a question, ' +
@@ -330,7 +334,13 @@ async function writeSongConcept(project, body, { takeover = false } = {}) {
   const cast = autoCastFromPhotos(music.cast || [], await projectFacePhotos(selectRows, project.id));
   const vi = project.visual_identity || {};
   // Takeover directs every slot of the cut the build will make.
-  const timeline = takeover && music.lines?.length ? buildTimeline(music.lines, music.duration_ms, { cast }) : [];
+  // Same beat-snapped cut the scene build will make.
+  let beat = null;
+  if (takeover && music.lines?.length) {
+    const song = await projectSong(project.id).catch(() => null);
+    beat = savedBeat(music, song) || (song ? await songBeatGrid(song).catch(() => null) : null);
+  }
+  const timeline = takeover && music.lines?.length ? buildTimeline(music.lines, music.duration_ms, { cast, beat }) : [];
   const model = await callDirectorModel({
     kind: takeover ? 'song_takeover' : 'song_concept',
     system: `${DIRECTOR_PERSONA} ${SONG_CONCEPT_BRIEF} ${takeover ? TAKEOVER_BRIEF : 'Return an empty slots list.'} Return JSON with title, story, setting, look, artists, slots and shots.`,
@@ -351,7 +361,7 @@ async function writeSongConcept(project, body, { takeover = false } = {}) {
   // Re-read so a timing or cast save made meanwhile is not lost.
   const fresh = await selectOne('projects', { id: `eq.${project.id}` }, 'id,director_plan');
   const plan = fresh?.director_plan || project.director_plan || {};
-  const saved = await updateRows('projects', { id: `eq.${project.id}` }, { director_plan: { ...plan, music: { ...(plan.music || {}), cast: (plan.music || {}).cast?.some((c) => c.face_asset_id) ? plan.music.cast : cast, concept } } });
+  const saved = await updateRows('projects', { id: `eq.${project.id}` }, { director_plan: { ...plan, music: { ...(plan.music || {}), cast: (plan.music || {}).cast?.some((c) => c.face_asset_id) ? plan.music.cast : cast, ...(beat ? { beat } : {}), concept } } });
   if (!saved.ok) return { response: safeError('The story could not be saved.', 500) };
   return { usage: model.usage, response: Response.json({ concept }) };
 }
