@@ -501,12 +501,22 @@ function StudioWorkspace() {
     try { seen = window.localStorage.getItem(TOUR_KEY) === 'done'; } catch { /* private mode */ }
     if (search.get('upload') === 'audio') { setTab('assets'); setToast('Upload your song here so your scenes can be timed to it.'); }
     if (search.get('sync') === '1') { setTab('inspector'); setToast('Your song is uploaded. Open Song Sync to time your lyrics.'); }
-    if (search.get('welcome') === '1' || !seen) {
+    if ((search.get('welcome') === '1' || !seen) && search.get('make') !== '1') {
       const t = window.setTimeout(() => setTourOpen(true), 500);
       return () => window.clearTimeout(t);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadState]);
+
+  // Opened from Maestro's "Make my cartoon": show "Make my episode" with its
+  // price straight away (one tap confirms; nothing runs without it).
+  const autoMake = useRef(false);
+  useEffect(() => {
+    if (loadState !== 'ready' || autoMake.current || search.get('make') !== '1' || !scene || !videoOption) return;
+    autoMake.current = true;
+    openGenerate();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadState, scene, videoOption]);
 
   useEffect(() => {
     if (genState !== 'running') return undefined;

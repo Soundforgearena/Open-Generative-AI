@@ -20,6 +20,7 @@ import { getDirectorPricing, maestroStudio, maestroVoices, requestMaestroConcept
 import { VIDEO_TIERS } from '@/lib/generation/video-tiers';
 import Link from 'next/link';
 import CharacterStudio from './CharacterStudio';
+import QuickCartoon from './QuickCartoon';
 
 // Paid cloud dialogue is offered only where the server mode is switched on.
 const directorDialogueEnabled = process.env.NEXT_PUBLIC_CINEX_MAESTRO_DIRECTOR === 'on';
@@ -29,7 +30,8 @@ const RADIO = { display: 'flex', alignItems: 'center', gap: 8, flexDirection: 'r
 const MEMORY_KEY = 'cinex.maestro.memory.v1';
 const DRAFT_KEY = 'cinex.maestro.draft.v1';
 const TABS = [
-  ['showrunner', 'Showrunner'],
+  ['quick', 'Make my cartoon'],
+  ['showrunner', 'Showrunner (advanced)'],
   ['characters', 'Character Studio'],
   ['bible', 'Production Bible'],
   ['toon', 'Storyboard preview'],
@@ -76,7 +78,7 @@ function useMemoryProfile() {
 }
 
 export default function MaestroStudio() {
-  const [tab, setTab] = useState('showrunner');
+  const [tab, setTab] = useState('quick');
   const [input, setInput] = useState(DEFAULT_INPUT);
   const [memory, record] = useMemoryProfile();
   const [plan, setPlan] = useState(null);
@@ -123,6 +125,7 @@ export default function MaestroStudio() {
       <p className="maestro-level">
         {levelFor(memory.xp).title} · {memory.xp} XP · Academy {academyProgress(memory).percent}%
       </p>
+      {tab === 'quick' && <QuickCartoon memory={memory} onPlan={(p, inp) => { setPlan(p); setInput((cur) => ({ ...cur, ...inp })); }} />}
       {tab === 'showrunner' && <ShowrunnerPanel input={input} setInput={setInput} plan={plan} setPlan={setPlan} makePlan={makePlan} feedback={feedback} record={record} />}
       {tab === 'characters' && <CharacterStudio input={input} setInput={setInput} plan={plan} makePlan={makePlan} />}
       {tab === 'bible' && plan && <BiblePanel plan={plan} />}

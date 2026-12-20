@@ -4,6 +4,7 @@ import { estimateProduction, estimateVoicedProduction, liveQuote } from '../../.
 import { cleanVideoTier } from '../../../../lib/generation/video-tiers.js';
 import { createSeries, saveEpisodePlan } from '../../../../lib/series-store.js';
 import { castSheetSvg } from '../../../../lib/maestro/character-package.js';
+import { readReferences, referenceSheetPng } from '../../../../lib/maestro/reference-sheet.js';
 import { STUDIO_STYLE, studioEpisodePlan, studioSeriesPlan, studioVoicedEpisodePlan } from '../../../../lib/maestro/studio-handoff.js';
 import { episodeDialogue, voiceQuote } from '../../../../lib/maestro/cloud-voices.js';
 import { recordScene, withVoiceReservation } from '../../../../lib/maestro/voice-service.js';
@@ -79,6 +80,20 @@ async function storeCastSheet(plan, userId, seriesId) {
   }
 }
 
+/** The creator's reference pictures as one sheet in storage; its media reference or null. */
+async function storeReferenceSheet(entries, userId, seriesId) {
+  if (!entries.length || !storageOn()) return null;
+  try {
+    const png = await referenceSheetPng(entries);
+    const key = `stills/${userId}/${seriesId}/maestro/reference-sheet.png`;
+    const put = await fetch(presignUrl('PUT', key, { expiresIn: 900 }), { method: 'PUT', body: png, headers: { 'content-type': 'image/png' }, signal: AbortSignal.timeout(60_000) });
+    return put.ok ? `${MEDIA_REF}${key}` : null;
+  } catch (err) {
+    console.warn('maestro reference sheet failed', String(err?.message || err).slice(0, 200));
+    return null;
+  }
+}
+
 export async function POST(request) {
   if (!enabled()) return safeError('Making Maestro episodes in the Studio is not open yet.', 503);
   const { user, superAdmin, error } = await guard(request, { blockOnMaintenance: true });
@@ -125,10 +140,11 @@ export async function POST(request) {
       const build = async (recorded) => {
         const created = await createSeries(db, user.id, studioSeriesPlan(plan), settings);
         if (created.error) return { ok: false, status: 400, body: { error: created.error } };
-        // The code-drawn cast sheet is not used as the picture reference: it
-        // would pull the anime look back to flat toon art. Each character's
-        // first approved still becomes the reference instead (resolveCastReference).
-        const sheet = null;
+        // The creator's own reference pictures are the picture reference for
+        // every shot. Without them, each character's first approved still
+        // becomes the reference (the code-drawn sheet would pull the anime
+        // look back to flat toon art, so it is not used).
+        const sheet = await storeReferenceSheet(readReferences(body.references, plan.cast.map((c) => c.name)), user.id, created.series_id);
         const results = [];
         for (const row of created.episodes) {
           const ep = episodes.find((e) => e.number === row.number);

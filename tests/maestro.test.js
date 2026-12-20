@@ -578,3 +578,21 @@ test('voiced hand-off: one speaker per speaking scene, voices placed inside thei
     assert.equal(v.dropped, 0, `${s} s episode keeps every line`);
   }
 });
+
+test('creator reference pictures become one labelled sheet; unconfirmed or bad pictures are dropped', async () => {
+  const sharp = (await import('sharp')).default;
+  const { readReferences, referenceSheetPng } = await import('../lib/maestro/reference-sheet.js');
+  const png = await sharp({ create: { width: 300, height: 500, channels: 3, background: '#c33' } }).png().toBuffer();
+  const url = `data:image/png;base64,${png.toString('base64')}`;
+  const refs = readReferences([
+    { name: 'Juno Park', rights: true, images: [url, url, url, url] },
+    { name: 'Otis Bell', rights: false, images: [url] },
+    { name: 'Stranger', rights: true, images: [url] },
+    { name: 'Mara Quinn', rights: true, images: ['data:text/html;base64,PHNjcmlwdD4=', 'javascript:alert(1)'] },
+  ], ['Juno Park', 'Otis Bell', 'Mara Quinn']);
+  assert.deepEqual(refs.map((r) => [r.name, r.images.length]), [['Juno Park', 3]]);
+  const sheet = await referenceSheetPng([...refs, { name: 'Otis <b>', images: [png] }]);
+  const meta = await sharp(sheet).metadata();
+  assert.equal(meta.width, 1024);
+  assert.equal(meta.height, 512 * 3 + 64);
+});
