@@ -32,6 +32,14 @@ test('the creator can name a style in their own words', () => {
   assert.equal(styleNamedIn('a freestyle cypher in the car park').key, 'hiphop_freestyle');
   assert.equal(styleNamedIn('b-boys toprock by the fire').key, 'breaking');
   assert.equal(styleNamedIn('crowd dancing'), null);
+  // Setting words that only look like style names (Codex review on PR 139).
+  assert.equal(styleNamedIn('The dancers groove on the beach with breaking waves behind them'), null);
+  assert.equal(styleNamedIn('Dancers groove in a school hallway beside the lockers'), null);
+  assert.equal(styleNamedIn('A party popper bursts as the crowd dances'), null);
+  assert.equal(styleNamedIn('She reads Vogue on the train. Later the crew dances.'), null);
+  assert.equal(styleNamedIn('the artist spits a freestyle rap'), null);
+  assert.equal(styleNamedIn('a breaking battle in the plaza').key, 'breaking');
+  assert.equal(styleNamedIn('a vogue battle on the runway').key, 'vogue');
 });
 
 test('moves are only ever taken from the chosen style', () => {
