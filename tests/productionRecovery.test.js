@@ -86,7 +86,7 @@ test('global navigation follows the Supabase auth session', async () => {
   const navigation = await read('components/CinexNavigation.js');
   assert.match(navigation, /auth\.getSession\(\)/);
   assert.match(navigation, /auth\.onAuthStateChange/);
-  assert.match(navigation, />Dashboard</);
+  assert.match(navigation, /href="\/dashboard"[^>]*>My projects</);
   assert.match(navigation, />Account</);
   assert.match(navigation, />Sign out</);
 });

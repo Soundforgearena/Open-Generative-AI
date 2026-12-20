@@ -19,6 +19,7 @@ import { applyDirectorDialogue, maestroDialogueInput, normalizeMaestroDialogue }
 import { ELEVEN_VOICES, elevenVoiceLabel } from '@/lib/maestro/voices';
 import { getDirectorPricing, maestroDesign, maestroStudio, requestMaestroConcept, requestMaestroDialogue } from '@/lib/cinexvideo-client';
 import { VIDEO_TIERS } from '@/lib/generation/video-tiers';
+import AskAiDirectorButton from '@/components/AskAiDirectorButton';
 
 const STUDIO_ON = process.env.NEXT_PUBLIC_CINEX_MAESTRO_STUDIO === 'on';
 const DIRECTOR_ON = process.env.NEXT_PUBLIC_CINEX_MAESTRO_DIRECTOR === 'on';
@@ -293,6 +294,7 @@ export default function QuickCartoon({ memory, onPlan }) {
         <textarea aria-label={mode === 'director' ? 'Your idea' : 'Your storyline'} rows={mode === 'director' ? 3 : 6} maxLength={mode === 'director' ? 1500 : 4000} value={story} disabled={busy}
           placeholder={mode === 'director' ? 'Your idea in a sentence: Kai races across a neon city to deliver a glowing package before midnight.' : 'Your storyline, start to finish. Use your characters\u2019 names.'}
           onChange={(e) => setStory(e.target.value)} />
+        {!busy && <AskAiDirectorButton fieldType={mode === 'director' ? 'idea' : 'story'} label={mode === 'director' ? 'Your idea' : 'Your storyline'} value={story} context={{ sourceType: 'maestro', style: 'Japanese TV anime', characters: named.map((c) => `${c.name.trim()}${c.role ? ` (${c.role})` : ''}`).join(', ') }} onApply={(t) => setStory(t)} />}
         <details className="qc-options">
           <summary>{episodes} episode{episodes === 1 ? '' : 's'} · {lengthLabel} · {tierLabel} · {shapeLabel} <span>Change</span></summary>
           <div className="qc-fields">

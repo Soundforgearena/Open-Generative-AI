@@ -68,6 +68,7 @@ import {
 import { demoStudioData } from '@/lib/studio/demo-studio';
 import { EMOTIONS, EMOTION_KEYS, cameraFor } from '@/lib/director/emotion';
 import { createStaleGuard } from '@/lib/studio/async-guard';
+import AskAiDirectorButton from '@/components/AskAiDirectorButton';
 
 const TIER_LABEL = { budget: 'Budget', standard: 'Standard', premium: 'Premium', best: 'Best' };
 const LANE_LABEL = { music_video: 'Music Video', episode: 'Episode', short_film: 'Short Film', film: 'Short Film' };
@@ -2409,6 +2410,7 @@ function StudioWorkspace() {
                 <>
                   <textarea id="sx-prompt-input" className="sx-prompt-input" value={scene?.prompt || ''} placeholder={advanced ? 'Describe the shot: subject, action, setting, lighting and mood.' : 'Example: A young woman runs through a rainy street at night, looking back in fear.'} maxLength={5000} aria-label={advanced ? 'AI prompt' : 'What happens in this scene'}
                     onChange={(e) => scene && patchScene(scene.id, { prompt: e.target.value })} />
+                  <AskAiDirectorButton fieldType="scene" label="What happens in this scene" value={scene?.prompt || ''} context={{ sourceType: 'studio-scene', projectTitle: project?.title || '' }} onApply={(t) => patchScene(scene.id, { prompt: t.slice(0, 5000) })} />
                   {advanced && <div className="sx-tags">
                     {tagsShown.map((t) => (
                       <button key={t} type="button" className="sx-tag" onClick={() => patchControls({ tags: controls.tags.filter((x) => x !== t) })} aria-label={`Remove tag ${t}`}>
@@ -2491,6 +2493,7 @@ function StudioWorkspace() {
                   <div className="sx-vd-text">
                     <input className="sx-inline-input sx-vd-title" value={styleName} onChange={(e) => patchVisualIdentity({ style: e.target.value })} aria-label="Visual style" maxLength={120} />
                     <textarea className="sx-inline-input sx-vd-notes" rows={2} value={vi.style_notes ?? 'Moody lighting, dramatic contrast, rich color grading, filmic look.'} onChange={(e) => patchVisualIdentity({ style_notes: e.target.value })} aria-label="Style notes" maxLength={1000} />
+                    <AskAiDirectorButton fieldType="visualNotes" label="Style notes" value={vi.style_notes || ''} context={{ sourceType: 'studio-style', style: styleName }} onApply={(t) => patchVisualIdentity({ style_notes: t.slice(0, 1000) })} />
                   </div>
                 </div>
                 <label className="sx-field sx-signs" htmlFor="in-signs">
@@ -2538,6 +2541,7 @@ function StudioWorkspace() {
                       placeholder="e.g. You knew the whole time, didn't you?"
                       onChange={(e) => patchControls({ dialogue: e.target.value })} />
                   </label>
+                  <AskAiDirectorButton fieldType="script" label="What they say" value={controls.dialogue || ''} context={{ sourceType: 'studio-dialogue', scene: scene?.prompt || '' }} onApply={(t) => patchControls({ dialogue: t.slice(0, DIALOGUE_MAX) })} />
                   <p className="sx-hint">
                     {!controls.dialogue?.trim() && (quotedSpeech(scene?.prompt) || quotedSpeech(controls.notes))
                       ? `From your description, the character says: "${quotedSpeech(scene?.prompt) || quotedSpeech(controls.notes)}". The take has sound with lip sync, which costs a little more. Type a different line here to change it.`

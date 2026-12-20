@@ -13,6 +13,7 @@ import {
   generationPayload,
   generationGate,
 } from '../../lib/director-workflow';
+import AskAiDirectorButton from '@/components/AskAiDirectorButton';
 
 const LANE_LABELS = {
   music_video: 'Music Video',
@@ -326,6 +327,7 @@ export default function DirectorWorkspace({ initialLane = 'music_video', allowLa
                 <label>Title<input value={selectedScene?.title || ''} onChange={(e) => updateSceneLocal({ title: e.target.value })} /></label>
                 <label>Purpose<textarea rows={3} value={selectedScene?.purpose || ''} onChange={(e) => updateSceneLocal({ purpose: e.target.value })} /></label>
                 <label>Prompt<textarea rows={3} value={selectedScene?.prompt || ''} onChange={(e) => updateSceneLocal({ prompt: e.target.value })} /></label>
+                <AskAiDirectorButton fieldType="scene" label="Prompt" value={selectedScene?.prompt || ''} context={{ sourceType: 'director-workspace' }} onApply={(t) => updateSceneLocal({ prompt: t })} />
                 <label>Camera<textarea rows={2} value={selectedScene?.shot_direction || ''} onChange={(e) => updateSceneLocal({ shot_direction: e.target.value })} /></label>
                 <label>Audio Sync<textarea rows={2} value={selectedScene?.audio_sync || ''} onChange={(e) => updateSceneLocal({ audio_sync: e.target.value })} /></label>
                 <div>

@@ -18,6 +18,7 @@ import {
   updateProject,
   writeSongConcept,
 } from '@/lib/cinexvideo-client';
+import AskAiDirectorButton from '@/components/AskAiDirectorButton';
 
 const TIER_FALLBACK = [
   { id: 'budget', label: 'Budget' },
@@ -390,6 +391,7 @@ export default function SongSync({ project, audioAsset, demo = false, onRefresh,
             ) : (
               <textarea className="sx-inline-input sx-sync-lyrics" rows={5} value={storyDraft} maxLength={1500} aria-label="Video story" onChange={(e) => setStoryDraft(e.target.value)} />
             )}
+            {storyDraft !== null && <AskAiDirectorButton fieldType="story" label="Video story" value={storyDraft} context={{ sourceType: 'music-video' }} onApply={(t) => setStoryDraft(t.slice(0, 1500))} />}
             {concept.setting && <p className="sx-hint sx-muted">Setting: {concept.setting}</p>}
             <p className="sx-hint sx-muted">{concept.shots.length} story shots written from your lyrics.</p>
             <div className="sx-sync-actions">
@@ -403,6 +405,7 @@ export default function SongSync({ project, audioAsset, demo = false, onRefresh,
           <>
             <p className="sx-hint">The Director reads your lyrics and writes the video&apos;s setting and the shots between sung lines, so every picture fits what your song is about.</p>
             <textarea className="sx-inline-input" rows={2} value={storyNotes} maxLength={1500} aria-label="Your idea for the video (optional)" placeholder="Optional: your idea, e.g. two brothers at a family funeral who keep making each other laugh" onChange={(e) => setStoryNotes(e.target.value)} />
+            <AskAiDirectorButton fieldType="idea" label="Your idea for the video" value={storyNotes} context={{ sourceType: 'music-video' }} onApply={(t) => setStoryNotes(t.slice(0, 1500))} />
             {!confirmStory && <button type="button" className="sx-btn sx-btn-gold sx-btn-sm" onClick={() => setConfirmStory(true)} disabled={Boolean(busy)}>{price ? `Write my video's story · up to ${price} credits` : "Write my video's story"}</button>}
           </>
         )}

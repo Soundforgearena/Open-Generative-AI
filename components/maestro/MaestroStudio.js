@@ -21,6 +21,7 @@ import { VIDEO_TIERS } from '@/lib/generation/video-tiers';
 import Link from 'next/link';
 import CharacterStudio from './CharacterStudio';
 import QuickCartoon from './QuickCartoon';
+import AskAiDirectorButton from '@/components/AskAiDirectorButton';
 
 // Paid cloud dialogue is offered only where the server mode is switched on.
 const directorDialogueEnabled = process.env.NEXT_PUBLIC_CINEX_MAESTRO_DIRECTOR === 'on';
@@ -168,6 +169,7 @@ function ShowrunnerPanel({ input, setInput, plan, setPlan, makePlan, feedback, r
           Premise
           <textarea rows={3} value={input.premise} maxLength={600} onChange={(e) => setInput((s) => ({ ...s, premise: e.target.value }))} />
         </label>
+        <AskAiDirectorButton fieldType="idea" label="Premise" value={input.premise} context={{ sourceType: 'maestro', style: 'Japanese TV anime' }} onApply={(t) => setInput((s) => ({ ...s, premise: t.slice(0, 600) }))} />
         <div className="maestro-row">
           <label>
             Genre
@@ -288,6 +290,7 @@ function DirectorConcept({ input, setInput, makePlan }) {
         Your idea, in your own words
         <textarea rows={2} maxLength={1500} value={idea} placeholder="Two rival food-truck owners have to team up when a storm traps them at a night market" onChange={(e) => setIdea(e.target.value)} />
       </label>
+      <AskAiDirectorButton fieldType="idea" label="Your idea" value={idea} context={{ sourceType: 'maestro', style: 'Japanese TV anime' }} onApply={(t) => setIdea(t.slice(0, 1500))} />
       {state.step === 'confirm' ? (
         <div className="maestro-row">
           <button type="button" className="maestro-primary" onClick={run}>Fill it in (up to {state.price.max_credits} credits, usually {state.price.typical_credits})</button>

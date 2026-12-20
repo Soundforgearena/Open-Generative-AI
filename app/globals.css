@@ -3642,3 +3642,13 @@ img, video, canvas, iframe { max-width: 100%; }
 @media (hover: none) and (pointer: coarse) {
   input, textarea, select { font-size: 16px !important; }
 }
+
+/* Mobile menu: every row spans the full width so the dividers run edge to edge. */
+@media (max-width: 1023px) {
+  .cinex-nav.is-open > a,
+  .cinex-nav.is-open > button,
+  .cinex-nav.is-open > span { display: flex; width: 100%; box-sizing: border-box; }
+  .cinex-nav.is-open { grid-template-columns: 1fr; justify-content: stretch; }
+  .cinex-nav .cinex-nav-group { padding: 10px 16px 4px; font-size: 0.72rem; letter-spacing: 0.12em; text-transform: uppercase; color: rgba(255, 205, 113, 0.75); border-bottom: 0; min-height: 0; }
+}
+@media (min-width: 1024px) { .cinex-nav .cinex-nav-group { display: none; } }
