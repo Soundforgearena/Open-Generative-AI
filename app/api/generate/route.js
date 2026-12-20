@@ -704,7 +704,7 @@ export async function POST(request) {
       }
       const canonicalInput = beat && model === BEST_DANCE_MODEL ? {
         // Best tier dance: same direction, Seedance 2.5 field names, Full HD.
-        prompt: beatDancePrompt({ scenePrompt: String(input.prompt || beat.scene.prompt || ''), bpm: beatSlice.bpm, style: danceStyle }),
+        prompt: beatDancePrompt({ scenePrompt: String(input.prompt || beat.scene.prompt || ''), bpm: beatSlice.bpm, style: danceStyle, seconds: beat.seconds }),
         images_list: [firstFrame],
         audios_list: [beatSlice.url],
         aspect_ratio: beatAspect(input.aspect_ratio),
@@ -714,7 +714,7 @@ export async function POST(request) {
         seed: -1,
       } : beat ? {
         // The Studio's prompt carries the visual style (location, look) and camera.
-        prompt: beatDancePrompt({ scenePrompt: String(input.prompt || beat.scene.prompt || ''), bpm: beatSlice.bpm, style: danceStyle }),
+        prompt: beatDancePrompt({ scenePrompt: String(input.prompt || beat.scene.prompt || ''), bpm: beatSlice.bpm, style: danceStyle, seconds: beat.seconds }),
         images_list: [firstFrame],
         audio_files: [beatSlice.url],
         aspect_ratio: beatAspect(input.aspect_ratio),

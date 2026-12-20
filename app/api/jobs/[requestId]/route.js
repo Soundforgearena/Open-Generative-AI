@@ -18,7 +18,7 @@ import { rateLimit } from '../../../../lib/rate-limit';
 import { muapiOutput, firstOutputUrl } from '../../../../lib/providers/muapi-output.js';
 import { attemptIsStuck, handleFailover } from '../../../../lib/generation/failover.js';
 import { currentRequestId, handleBusyFailure } from '../../../../lib/generation/busy-retry.js';
-import { canRemakeTake, checkTakeQuality, handleQualityRemake } from '../../../../lib/generation/take-quality.js';
+import { canRemakeTake, checkTakeQuality, handleQualityRemake, isDanceInput } from '../../../../lib/generation/take-quality.js';
 import { adoptFinishedTake } from '../../../../lib/generation/adopt-take.js';
 import { shortfallCents } from '../../../../lib/billing/under-cost.js';
 
@@ -116,7 +116,8 @@ export async function GET(request, { params }) {
     // the super admin's review queue.
     let blockedTake = null;
     if (status === 'completed' && outputUrl) {
-      const verdict = await checkTakeOnce(job.id, outputUrl, { quality: canRemakeTake(job.output?.busy_retry) ? checkTakeQuality : null });
+      const dance = isDanceInput(job.output?.busy_retry?.input);
+      const verdict = await checkTakeOnce(job.id, outputUrl, { quality: canRemakeTake(job.output?.busy_retry) ? (args) => checkTakeQuality({ ...args, dance }) : null });
       if (verdict.pending) return Response.json({ status: 'running', output_url: null, scene_version: job.scene_version, checking: true });
       await handleModeration(verdict, { userId: user.id, kind: 'take', where: `take_${job.operation || 'video'}`, projectId: job.project_id || null, sceneId: job.scene_id || null, mediaUrl: outputUrl }, { insertRows, updateRows });
       if (!verdict.allowed) blockedTake = verdict;
