@@ -24,9 +24,12 @@ import { loudnessCurve, windowEnergies } from '../../../../../lib/music/energy';
 import { cameraFor, emotionNote } from '../../../../../lib/director/emotion';
 import { parseShotDirection, serializeShotDirection } from '../../../../../lib/studio/studio-model';
 import { projectSong, withSongFile } from '../../../../../lib/music/audio';
-import { editSongConcept } from '../../../../../lib/music/song-concept';
+import { editSongConcept, timelineSignature } from '../../../../../lib/music/song-concept';
 import { autoCastFromPhotos, projectFacePhotos } from '../../../../../lib/music/cast';
 import { OVERLAP_FACTOR, transcribeSong } from '../../../../../lib/music/transcribe';
+import { savedStem, separateFile, separationReady, storeStem } from '../../../../../lib/music/vocals';
+import { songBeatGrid } from '../../../../../lib/music/beat-slice';
+import { savedBeat } from '../../../../../lib/music/beat';
 import { run as runTool } from '../../../../../lib/exports/render-video';
 import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -138,10 +141,23 @@ function enqueueTiming(job) {
 }
 
 /** Listen to the song and return timed lines plus how many words were heard. */
-async function listenAndAlign(song, lines) {
+async function listenAndAlign(song, lines, { projectId = null, ownerId = null } = {}) {
   return withSongFile(song, async ({ file, dir, durationMs }) => {
     const lyricText = lines.map((l) => l.text).join('\n');
     const passes = [];
+    // The lead vocal on its own (beat removed): heard more clearly here, and
+    // saved for lip sync so every sung shot's mouth follows the voice only.
+    let voiceFile = file;
+    let stem = null;
+    if (projectId && ownerId && separationReady()) {
+      try {
+        voiceFile = await separateFile({ file, dir });
+        stem = await storeStem({ flac: voiceFile, ownerId, projectId, song });
+      } catch (err) {
+        console.warn('vocal separation failed, timing on the full mix', err?.message);
+        voiceFile = file;
+      }
+    }
     if (localTimingReady()) {
       // Two passes, then each line keeps its best-supported timing:
       // (a) the whole song in one listen (strong on long runs of lyrics),
@@ -150,11 +166,12 @@ async function listenAndAlign(song, lines) {
       passes.push(await hearLocal(whole, lyricText));
       // (b) cleaned vocals in overlapping, lyric-guided windows (strong where
       //     the beat buries the voice).
-      passes.push(await transcribeSong({ run: runTool, file, dir, durationMs, lines, hear: hearLocal }));
+      passes.push(await transcribeSong({ run: runTool, file: voiceFile, dir, durationMs, lines, hear: hearLocal }));
     } else {
-      passes.push(await transcribeSong({ run: runTool, file, dir, durationMs, lines, hear: hearWindow }));
+      passes.push(await transcribeSong({ run: runTool, file: voiceFile, dir, durationMs, lines, hear: hearWindow }));
     }
     return {
+      stem,
       durationMs,
       lines: alignFromPasses(lines, passes, durationMs),
       heard: Math.max(...passes.map((p) => p.length)),
@@ -164,10 +181,10 @@ async function listenAndAlign(song, lines) {
 
 async function runTimingJob({ projectId, song, reservationId, credits }) {
   try {
-    const project = await selectOne('projects', { id: `eq.${projectId}` }, 'id,director_plan');
+    const project = await selectOne('projects', { id: `eq.${projectId}` }, 'id,owner_id,director_plan');
     const parsed = parseLyrics(String(project?.director_plan?.lyrics || ''));
     if (!parsed.lines.length) throw new Error('lyrics removed');
-    const result = await listenAndAlign(song, parsed.lines);
+    const result = await listenAndAlign(song, parsed.lines, { projectId, ownerId: project?.owner_id || null });
     const fresh = await selectOne('projects', { id: `eq.${projectId}` }, 'id,director_plan');
     const music = {
       song_id: song.id,
@@ -175,6 +192,7 @@ async function runTimingJob({ projectId, song, reservationId, credits }) {
       lines: result.lines,
       cast: cleanCast(musicOf(fresh)?.cast, parsed.cast),
       heard_words: result.heard,
+      ...(result.stem ? { vocals: result.stem } : savedStem(musicOf(fresh), song) ? { vocals: musicOf(fresh).vocals } : {}),
       confirmed: false,
       timed_at: new Date().toISOString(),
       timing: { status: 'done', finished_at: new Date().toISOString(), credits },
@@ -441,7 +459,17 @@ export async function POST(request, { params }) {
     const style = [vi.style, vi.style_notes].filter(Boolean).join(', ').slice(0, 300);
     // The creator's photos are the artists when no artist has one yet.
     const cast = await verifiedFaces(project.id, autoCastFromPhotos(music.cast || [], await projectFacePhotos(selectRows, project.id)));
-    const timeline = buildTimeline(music.lines, music.duration_ms, { cast });
+    // Cuts on the beat. The grid is measured once per song and saved.
+    const song = await projectSong(project.id).catch(() => null);
+    let beat = savedBeat(music, song);
+    if (!beat && song) beat = await songBeatGrid(song).catch((err) => { console.warn('beat grid failed', err?.message); return null; });
+    let timeline = buildTimeline(music.lines, music.duration_ms, { cast, beat });
+    // A Director takeover written for the earlier, unsnapped cut keeps its shots.
+    const slotSig = music.concept?.slot_sig;
+    if (beat && slotSig && slotSig !== timelineSignature(timeline)) {
+      const plain = buildTimeline(music.lines, music.duration_ms, { cast });
+      if (timelineSignature(plain) === slotSig) timeline = plain;
+    }
     const energies = await songEnergies(project.id, timeline);
     const rows = timelineToScenes(timeline, { cast, style, resolution: body.resolution, brollResolution: body.broll_resolution, energies, concept: music.concept || null });
     if (!rows.length) return safeError('No scenes could be built from this song.', 409);
@@ -459,7 +487,7 @@ export async function POST(request, { params }) {
       character_asset_id: r.lip_sync ? faceOf(r.vocalist) : features.map(faceOf).find(Boolean) || null,
     })));
     if (!inserted.ok) return safeError('Scenes could not be created.', 500);
-    await saveMusic(project, { ...music, cast, built_at: new Date().toISOString(), scene_count: rows.length });
+    await saveMusic(project, { ...music, cast, ...(beat ? { beat } : {}), built_at: new Date().toISOString(), scene_count: rows.length });
     return Response.json({ scenes: rows.length, lip_sync_scenes: rows.filter((r) => r.lip_sync).length });
   }
 
@@ -471,7 +499,7 @@ export async function POST(request, { params }) {
     const music = musicOf(project);
     const scenes = await selectRows('scenes', { project_id: `eq.${project.id}`, order: 'position.asc' }, 'id,title,purpose,lip_sync,lyric_text,start_ms,end_ms,shot_direction,keyframe_url');
     if (!scenes.length) return safeError('Build your scenes first.', 409);
-    const timeline = music?.lines?.length ? buildTimeline(music.lines, music.duration_ms, { cast: music.cast || [] }) : [];
+    const timeline = music?.lines?.length ? buildTimeline(music.lines, music.duration_ms, { cast: music.cast || [], beat: music.beat || null }) : [];
     const items = scenes.map((sc) => {
       const match = timeline.find((t) => t.start_ms === sc.start_ms && t.end_ms === sc.end_ms);
       return {

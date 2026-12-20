@@ -48,7 +48,11 @@ test('the dance setting round-trips and defaults to auto', () => {
 test('prompt keeps the still exact, times moves to the audio and fits the limit', () => {
   const p = beatDancePrompt({ scenePrompt: 'crowd dancing', bpm: 104.4 });
   assert.match(p, /@image1 is the exact opening frame/);
-  assert.match(p, /dances to @audio1\. The track is about 104 BPM/);
+  assert.match(p, /dance to @audio1\. The track is about 104 BPM/);
+  // Choreographed, not party-dancing (owner 2026-12-20: "corny").
+  assert.match(p, /Professionally choreographed/);
+  assert.match(p, /Never: clapping overhead/);
+  assert.doesNotMatch(p, /hand clap|genuine smiles/);
   assert.match(p, /no warped limbs/);
   assert.ok(p.length <= 4000);
   assert.equal(beatAspect('21:9'), '16:9');

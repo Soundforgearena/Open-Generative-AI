@@ -20,6 +20,7 @@ import { buildPreflightReport } from '../../../lib/billing/generation-preflight.
 import { normalizeMuapiCost } from '../../../lib/providers/muapi-cost-adapter.js';
 import { rateLimit } from '../../../lib/rate-limit';
 import { projectSong, sliceSongForScene } from '../../../lib/music/audio.js';
+import { voiceForLipSync } from '../../../lib/music/vocals.js';
 import { blockedMessage, moderate } from '../../../lib/moderation/moderate.js';
 import { handleModeration } from '../../../lib/moderation/cases.js';
 import { blockedPayload, suggestSafeAlternative } from '../../../lib/moderation/alternative.js';
@@ -623,8 +624,11 @@ export async function POST(request) {
       const sung = lipSync || perform;
       if (sung) {
         const owner = await selectOne('projects', { id: `eq.${sung.scene.project_id}` }, 'owner_id');
+        // The mouth follows the singer's voice alone (the beat removed), so
+        // it stops moving on drums and keeps the words. Same clock as the song.
+        const voice = await voiceForLipSync({ song: sung.song, ownerId: owner?.owner_id || user.id, projectId: sung.scene.project_id });
         slice = await sliceSongForScene({
-          song: sung.song,
+          song: voice,
           sceneId,
           ownerId: owner?.owner_id || user.id,
           projectId: sung.scene.project_id,
@@ -705,7 +709,7 @@ export async function POST(request) {
       }
       const canonicalInput = beat && model === BEST_DANCE_MODEL ? {
         // Best tier dance: same direction, Seedance 2.5 field names, Full HD.
-        prompt: beatDancePrompt({ scenePrompt: String(input.prompt || beat.scene.prompt || ''), bpm: beatSlice.bpm, style: danceStyle }),
+        prompt: beatDancePrompt({ scenePrompt: String(input.prompt || beat.scene.prompt || ''), bpm: beatSlice.bpm, style: danceStyle, seconds: beat.seconds }),
         images_list: [firstFrame],
         audios_list: [beatSlice.url],
         aspect_ratio: beatAspect(input.aspect_ratio),
@@ -715,7 +719,7 @@ export async function POST(request) {
         seed: -1,
       } : beat ? {
         // The Studio's prompt carries the visual style (location, look) and camera.
-        prompt: beatDancePrompt({ scenePrompt: String(input.prompt || beat.scene.prompt || ''), bpm: beatSlice.bpm, style: danceStyle }),
+        prompt: beatDancePrompt({ scenePrompt: String(input.prompt || beat.scene.prompt || ''), bpm: beatSlice.bpm, style: danceStyle, seconds: beat.seconds }),
         images_list: [firstFrame],
         audio_files: [beatSlice.url],
         aspect_ratio: beatAspect(input.aspect_ratio),

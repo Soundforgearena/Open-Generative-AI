@@ -74,8 +74,8 @@ test('singing prompt stays under the model limit for every feeling', () => {
     assert.match(p, /Face stays exactly the same/);
     assert.ok(p.includes(EMOTIONS[k].perform), `${k} keeps its feeling`);
   }
-  assert.match(performPrompt(), /Sings with emotion/);
-  assert.match(performPrompt('x'.repeat(200)), /Sings with emotion/);
+  assert.match(performPrompt(), /Sings with real feeling/);
+  assert.match(performPrompt('x'.repeat(200)), /Sings with real feeling/);
 });
 
 test('song scenes carry their feeling into camera, controls and purpose', () => {
@@ -134,7 +134,7 @@ test('face-locked stills carry the feeling and the full scene, not a cut-off pro
   const p = keyframePrompt(long, { name: 'Lead', singing: true, shotDirection: serializeShotDirection({ shot: 'Medium Shot', emotion: 'release', intensity: 10 }) });
   assert.match(p, /Caribbean street party at night/);
   assert.match(p, /viewers should feel catharsis/);
-  assert.match(p, /huge exhale into a smile/);
+  assert.match(p, /long exhale, then opening into a quiet smile/);
   assert.match(p, /^Photorealistic[^]*Medium shot, face fully visible and frontal/);
   assert.doesNotMatch(p, /natural relaxed expression/);
   assert.ok(p.indexOf('viewers should feel') < p.indexOf('Caribbean'));
