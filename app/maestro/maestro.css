@@ -1,0 +1,71 @@
+.maestro { display: grid; gap: 1rem; text-align: left; }
+.maestro-tabs { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.maestro-tabs button, .maestro button { border: 1px solid rgba(255, 255, 255, 0.2); background: rgba(255, 255, 255, 0.06); color: inherit; border-radius: 0.6rem; padding: 0.45rem 0.8rem; cursor: pointer; font-size: 0.95rem; }
+.maestro-tabs button.is-active { background: #f3a712; color: #1d1a2b; border-color: #f3a712; font-weight: 700; }
+.maestro .maestro-primary { background: #f3a712; color: #1d1a2b; border-color: #f3a712; font-weight: 700; }
+.maestro-level { margin: 0; font-size: 0.9rem; opacity: 0.8; }
+.maestro-panel { display: grid; gap: 1rem; }
+.maestro-form { display: grid; gap: 0.75rem; }
+.maestro-form label, .maestro-panel label { display: grid; gap: 0.3rem; font-size: 0.9rem; }
+.maestro-form textarea, .maestro-form input, .maestro-form select, .maestro-panel select { width: 100%; padding: 0.5rem; border-radius: 0.5rem; border: 1px solid rgba(255, 255, 255, 0.2); background: rgba(0, 0, 0, 0.3); color: inherit; font-size: 16px; }
+.maestro-row { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; }
+.maestro-row > label { flex: 1 1 10rem; }
+.maestro-row input[type='range'] { flex: 1 1 12rem; }
+.maestro-inline { display: inline-flex !important; align-items: center; gap: 0.4rem; flex: 0 0 auto !important; }
+.maestro-cast-inputs { border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 0.75rem; padding: 0.75rem; display: grid; gap: 0.5rem; }
+.maestro-cast-inputs input { flex: 1 1 10rem; }
+.maestro-muted { opacity: 0.7; font-size: 0.9rem; margin: 0; }
+.maestro-plan h2, .maestro-plan h3 { margin: 0.25rem 0; }
+.maestro-checks { list-style: none; padding: 0; margin: 0.5rem 0; display: grid; gap: 0.25rem; font-size: 0.9rem; }
+.maestro-checks .ok strong { color: #44bba4; }
+.maestro-checks .bad strong, .maestro-checks li.bad { color: #e4572e; }
+.maestro-feedback { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; margin: 0.5rem 0; }
+.maestro-episode { border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 0.75rem; padding: 0.75rem; margin-top: 0.75rem; }
+.maestro-scene { border-top: 1px solid rgba(255, 255, 255, 0.08); padding-top: 0.5rem; margin-top: 0.5rem; }
+.maestro-scene p { margin: 0.2rem 0; }
+.maestro-scene ul { margin: 0.25rem 0; padding-left: 1.2rem; }
+.maestro-svg { width: 100%; overflow: hidden; border-radius: 0.75rem; }
+.maestro-svg svg, .maestro-player svg { width: 100%; height: auto; display: block; }
+.maestro-player { width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 0.75rem; overflow: hidden; }
+.maestro-course { display: grid; gap: 0.75rem; }
+.maestro-lesson { border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 0.75rem; padding: 0.75rem; }
+.maestro-lesson p { margin: 0.2rem 0; }
+.maestro-lesson.is-done { border-color: #44bba4; }
+.maestro-banner { background: rgba(243, 167, 18, 0.15); border: 1px solid #f3a712; border-radius: 0.6rem; padding: 0.6rem 0.8rem; margin: 0; }
+.maestro-quote { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.maestro-quote th, .maestro-quote td { border-bottom: 1px solid rgba(255, 255, 255, 0.1); padding: 0.4rem; text-align: left; }
+.maestro code { background: rgba(0, 0, 0, 0.35); padding: 0.1rem 0.35rem; border-radius: 0.3rem; overflow-wrap: anywhere; }
+.maestro-director { display: grid; gap: 0.5rem; border: 1px solid rgba(243, 167, 18, 0.45); border-radius: 0.75rem; padding: 0.75rem; }
+.maestro-director textarea, .cs textarea, .cs input:not([type]), .cs input[type='text'] { width: 100%; padding: 0.5rem; border-radius: 0.5rem; border: 1px solid rgba(255, 255, 255, 0.2); background: rgba(0, 0, 0, 0.3); color: inherit; font-size: 16px; }
+.maestro-download { display: grid; gap: 0.75rem; border: 1px solid rgba(243, 167, 18, 0.5); border-radius: 0.9rem; padding: 1rem; }
+.maestro-download h2 { margin: 0; }
+.maestro .maestro-big { font-size: 1.15rem; padding: 0.8rem 1.4rem; justify-self: start; }
+.maestro-progress { display: grid; gap: 0.4rem; }
+.maestro-progress-bar { height: 0.7rem; border-radius: 1rem; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+.maestro-progress-bar span { display: block; height: 100%; background: #f3a712; transition: width 0.3s; }
+.cs-grid { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 860px) { .cs-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); } }
+.cs-preview { display: grid; gap: 0.5rem; align-content: start; }
+.cs-stage { background: #f7f3ea; border-radius: 0.9rem; aspect-ratio: 3 / 4; max-height: 70vh; overflow: hidden; }
+.cs-stage svg { width: 100%; height: 100%; display: block; }
+.cs-chips { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+.maestro .cs-chips button.is-on { background: #f3a712; color: #1d1a2b; }
+.cs-controls { display: grid; gap: 0.5rem; align-content: start; }
+.cs-controls details { border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 0.75rem; padding: 0.6rem 0.75rem; display: grid; gap: 0.5rem; }
+.cs-controls summary { cursor: pointer; font-weight: 700; }
+.cs-controls details > *:not(summary) { margin-top: 0.5rem; }
+.cs-colour { display: flex; flex-wrap: wrap; gap: 0.3rem; align-items: center; }
+.cs-colour input[type='color'] { width: 2.4rem; height: 2rem; border: none; background: none; padding: 0; }
+.maestro .cs-swatch { width: 1.6rem; height: 1.6rem; padding: 0; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.3); }
+.maestro .cs-swatch.is-on { border-color: #f3a712; }
+.cs-options { display: grid; grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr)); gap: 0.5rem; }
+.maestro .cs-option { display: grid; gap: 0.25rem; padding: 0.3rem; background: #f7f3ea; color: #1d1a2b; }
+.cs-option svg { width: 100%; height: auto; display: block; }
+.cs-upload { display: inline-grid !important; gap: 0.2rem; font-size: 0.85rem; }
+.cs-refs { display: grid; grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr)); gap: 0.5rem; }
+.cs-refs figure { margin: 0; display: grid; gap: 0.25rem; }
+.cs-ref-img { width: 100%; border-radius: 0.5rem; }
+.cs-sheet { background: #f7f3ea; }
+.cs-profiles { display: grid; gap: 0.75rem; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); }
+.cs-profiles h4 { margin: 0 0 0.2rem; }
+.maestro-panel textarea, .maestro-panel input:not([type]), .maestro-panel input[type='text'] { width: 100%; padding: 0.5rem; border-radius: 0.5rem; border: 1px solid rgba(255, 255, 255, 0.2); background: rgba(0, 0, 0, 0.3); color: inherit; font-size: 16px; }

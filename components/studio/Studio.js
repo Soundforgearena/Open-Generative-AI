@@ -501,12 +501,22 @@ function StudioWorkspace() {
     try { seen = window.localStorage.getItem(TOUR_KEY) === 'done'; } catch { /* private mode */ }
     if (search.get('upload') === 'audio') { setTab('assets'); setToast('Upload your song here so your scenes can be timed to it.'); }
     if (search.get('sync') === '1') { setTab('inspector'); setToast('Your song is uploaded. Open Song Sync to time your lyrics.'); }
-    if (search.get('welcome') === '1' || !seen) {
+    if ((search.get('welcome') === '1' || !seen) && search.get('make') !== '1') {
       const t = window.setTimeout(() => setTourOpen(true), 500);
       return () => window.clearTimeout(t);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadState]);
+
+  // Opened from Maestro's "Make my cartoon": show "Make my episode" with its
+  // price straight away (one tap confirms; nothing runs without it).
+  const autoMake = useRef(false);
+  useEffect(() => {
+    if (loadState !== 'ready' || autoMake.current || search.get('make') !== '1' || !scene || !videoOption) return;
+    autoMake.current = true;
+    openGenerate();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadState, scene, videoOption]);
 
   useEffect(() => {
     if (genState !== 'running') return undefined;
@@ -553,6 +563,8 @@ function StudioWorkspace() {
   const videoOption = videoOptions.find((o) => o.model === modelKey) || videoOptions[0] || null;
   const resolutions = resolutionsFor(videoOption?.max_resolution);
   const audioAsset = assets.find((a) => a.kind === 'audio' && a.preview_url);
+  // Maestro animated episodes: speaking scenes are lip-synced to their recorded voices.
+  const voicedShow = Boolean(vi.render_style === 'animated' && vi.dialogue_track);
   const imageAssets = assets.filter((a) => a.kind !== 'audio');
   const styleThumb = imageAssets.find((a) => a.preview_url && a.kind !== 'character')?.preview_url || scenes.find((s) => s.thumbnail_url)?.thumbnail_url || '';
   const continuity = continuityBetween(scene, scenes[index + 1]);
@@ -2600,25 +2612,27 @@ function StudioWorkspace() {
                 <div className="sx-audio">
                   <span className="sx-audio-label">Voice <span className="sx-muted">/ Music / SFX</span></span>
                   <Waveform peaks={scene ? scenePeaks(scene) : []} className="sx-audio-wave" />
-                  <span className={`sx-status ${audioAsset ? 'is-good' : 'is-warning'}`}>{audioAsset ? <>Aligned <Icon.CheckCircle /></> : 'No track'}</span>
+                  <span className={`sx-status ${audioAsset || voicedShow ? 'is-good' : 'is-warning'}`}>{audioAsset || voicedShow ? <>Aligned <Icon.CheckCircle /></> : 'No track'}</span>
                 </div>
                 {scene?.start_ms !== null && scene?.start_ms !== undefined && (
                   <div className="sx-scene-sync">
-                    <span className="sx-muted">Song {formatClock(scene.start_ms / 1000)} – {formatClock(scene.end_ms / 1000)} · {scene.duration_seconds.toFixed(2)} s</span>
+                    <span className="sx-muted">{voicedShow ? 'Voices' : 'Song'} {formatClock(scene.start_ms / 1000)} – {formatClock(scene.end_ms / 1000)} · {scene.duration_seconds.toFixed(2)} s</span>
                     {scene.lip_sync ? (
                       <>
-                        <p className="sx-lyric">“{scene.lyric_text}”</p>
+                        <p className="sx-lyric">“{scene.lyric_text || (voicedShow ? controls.dialogue : '')}”</p>
                         <span className={`sx-status ${scene.has_synced_take ? 'is-good' : 'is-warning'}`}>{scene.has_synced_take ? <>Lip-synced <Icon.CheckCircle /></> : 'Needs lip sync'}</span>
-                        {baseTake(scene) && lipSyncOption && (
+                        {!voicedShow && baseTake(scene) && lipSyncOption && (
                           <button type="button" className="sx-btn sx-btn-ghost" onClick={openLipSync} disabled={generating || genState === 'quoting'}>
                             {scene.has_synced_take ? 'Lip sync again' : `Lip sync take ${baseTake(scene).version}`}
                           </button>
                         )}
                       </>
-                    ) : <span className="sx-muted">Instrumental · no lip sync</span>}
+                    ) : <span className="sx-muted">{voicedShow ? 'No lines in this shot' : 'Instrumental · no lip sync'}</span>}
                   </div>
                 )}
-                {audioAsset ? (
+                {voicedShow ? (
+                  <p className="sx-hint">Your characters&apos; recorded voices · each speaking shot is lip-synced to them</p>
+                ) : audioAsset ? (
                   <p className="sx-hint">{audioAsset.name} · plays in sync with Preview</p>
                 ) : (
                   <button type="button" className="sx-link-btn" onClick={() => setTab('assets')}>Upload a song or voice track</button>

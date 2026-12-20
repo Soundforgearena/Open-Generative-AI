@@ -53,6 +53,8 @@ import { loadSeriesForEpisode } from '../../../lib/series-store.js';
 import { canWrite } from '../../../lib/studio/access';
 import { SONG_CONCEPT_BRIEF, SONG_CONCEPT_SCHEMA, TAKEOVER_BRIEF, normalizeSongConcept, slotList, songConceptInput, timelineSignature } from '../../../lib/music/song-concept.js';
 import { buildTimeline } from '../../../lib/music/lyrics.js';
+import { MAESTRO_DIALOGUE_BRIEF, MAESTRO_DIALOGUE_SCHEMA, maestroDialogueText } from '../../../lib/maestro/director-dialogue.js';
+import { MAESTRO_CHARACTER_BRIEF, MAESTRO_CHARACTER_SCHEMA, MAESTRO_CONCEPT_BRIEF, MAESTRO_CONCEPT_SCHEMA } from '../../../lib/maestro/director-concept.js';
 
 const DIRECTOR_MODEL = directorModel();
 
@@ -366,6 +368,46 @@ async function writeSongConcept(project, body, { takeover = false } = {}) {
   return { usage: model.usage, response: Response.json({ concept }) };
 }
 
+// Maestro cloud/hybrid dialogue: off unless CINEX_MAESTRO_DIRECTOR=on.
+const maestroDirectorEnabled = () => process.env.CINEX_MAESTRO_DIRECTOR === 'on';
+
+/**
+ * Maestro (cloud/hybrid): fresh dialogue for one episode the local Showrunner
+ * planned. The client sends the compact episode input (beats, on-screen
+ * speakers, earlier lines to avoid); the answer is normalised on the client by
+ * lib/maestro/director-dialogue.js before it touches the plan.
+ */
+async function writeMaestroDialogue(body) {
+  const model = await callDirectorModel({
+    kind: 'maestro_dialogue',
+    system: `${DIRECTOR_PERSONA} ${MAESTRO_DIALOGUE_BRIEF} Return JSON with scenes: [{ id, lines: [{ speaker, text, expression, pose }] }].`,
+    user: `Creator notes: ${body.prompt.slice(0, 1500)}\n\nEpisode: ${maestroDialogueText(body.maestro)}`,
+    schemaName: 'cinexvideo_maestro_dialogue',
+    schema: MAESTRO_DIALOGUE_SCHEMA,
+  });
+  if (!model || !Array.isArray(model.data?.scenes)) return { response: safeError('Director service is temporarily unavailable.', 502) };
+  return { usage: model.usage, response: Response.json({ dialogue: model.data }) };
+}
+
+/**
+ * Maestro (cloud/hybrid): fill in the page from a rough idea (concept), or
+ * design one character from a description. Answers are normalised on the
+ * client by lib/maestro/director-concept.js against the rig's own enums.
+ */
+async function writeMaestroConcept(body, kind) {
+  const character = kind === 'maestro_character';
+  const model = await callDirectorModel({
+    kind,
+    system: `${DIRECTOR_PERSONA} ${character ? MAESTRO_CHARACTER_BRIEF : MAESTRO_CONCEPT_BRIEF}`,
+    user: `Creator's idea and what is already decided: ${body.prompt.slice(0, 6000)}`,
+    schemaName: character ? 'cinexvideo_maestro_character' : 'cinexvideo_maestro_concept',
+    schema: character ? MAESTRO_CHARACTER_SCHEMA : MAESTRO_CONCEPT_SCHEMA,
+  });
+  const ok = character ? model?.data?.character : model?.data?.premise;
+  if (!model || !ok) return { response: safeError('Director service is temporarily unavailable.', 502) };
+  return { usage: model.usage, response: Response.json(character ? { character: model.data.character } : { concept: model.data }) };
+}
+
 /** Public price list for the Director, in credits (1 credit = $0.01). */
 export async function GET(request) {
   let paidAvailable = null;
@@ -388,6 +430,7 @@ export async function GET(request) {
     series_episode: price('series_episode'),
     song_concept: price('song_concept'),
     song_takeover: price('song_takeover'),
+    ...(maestroDirectorEnabled() ? { maestro_dialogue: price('maestro_dialogue'), maestro_concept: price('maestro_concept'), maestro_character: price('maestro_character') } : {}),
     paid_credits_available: paidAvailable,
     at_cost: atCost,
     policy: DIRECTOR_PRICING_POLICY,
@@ -452,6 +495,16 @@ export async function POST(request) {
       return await once(() => charge(takeover ? 'song_takeover' : 'song_concept', idempotencyKey, () => writeSongConcept(project, body, { takeover })));
     }
     if (typeof body.prompt !== 'string' || !body.prompt.trim()) return safeError('Please enter a creative idea.');
+    if (body.mode === 'maestro_dialogue') {
+      if (!maestroDirectorEnabled()) return safeError('That Director mode is not available.', 404);
+      if (!body.maestro || typeof body.maestro !== 'object' || !Array.isArray(body.maestro.episode?.scenes) || !body.maestro.episode.scenes.length) return safeError('Plan the episode first.');
+      return await once(() => charge('maestro_dialogue', idempotencyKey, () => writeMaestroDialogue(body)));
+    }
+    if (body.mode === 'maestro_concept' || body.mode === 'maestro_character') {
+      if (!maestroDirectorEnabled()) return safeError('That Director mode is not available.', 404);
+      const kind = body.mode;
+      return await once(() => charge(kind, idempotencyKey, () => writeMaestroConcept(body, kind)));
+    }
     if (body.mode === 'series') return await once(() => charge('series', idempotencyKey, () => planSeries(body)));
     // An episode of a series: load the series before anything is charged.
     let series = null;
