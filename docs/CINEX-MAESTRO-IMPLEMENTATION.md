@@ -87,6 +87,7 @@ flag-gated edits to shared files (owner chose the Maestro-only staging service a
 | ADR-16 | Animated render style: `visual_identity.render_style = 'animated'` (set only by the Maestro hand-off) swaps the live-action still prompt, still check, video motion rule and take check for animation versions (`lib/generation/render-style.js`). Projects without the field are byte-for-byte unchanged (tested) | The Studio was hard-wired to photoreal ("real skin with pores"), which would turn a cartoon into live action. |
 | ADR-17 | Cast sheet as the picture reference: the server draws one sheet of the whole cast from the saved rigs (sharp) and stores it in R2; `resolveCastReference` uses it for animated projects instead of the first approved still. Same existing price as cast-matched stills | Characters match from the first scene, with no upload from the creator's device. |
 | ADR-18 | Natural voices: Kokoro-82M (Apache-2.0) runs on the creator's device. Engine (`public/vendor/kokoro/kokoro.web.js`, 2 MB) and its ONNX WebAssembly runtime (pinned devDependency `onnxruntime-web`, copied by `scripts/vendor-voice-runtime.mjs` at build) are served from our site; only model files (92 MB, once, cached) come from Hugging Face, allowed in CSP on `/maestro` only. Node render uses `kokoro-js` when installed, else espeak-ng, else toon voice | Free, no API, no account; replaces espeak. |
+| ADR-19 | Final (acted) voices: ElevenLabs Text to Dialogue v3 through MUAPI (existing provider, no new account). One request per scene with all its lines (natural back-and-forth), v3 audio tags from each line's expression, split back into lines at the pauses (`splitTurns`). Server route `/api/maestro/voices` (flag `CINEX_MAESTRO_VOICES`, UI `NEXT_PUBLIC_CINEX_MAESTRO_VOICES`): reserve max in purchased credits, settle at MUAPI's reported `cost.amount_usd` plus the 67.5% target margin, capped at the max, released if nothing records; at cost for super admins. Kokoro stays as the free **draft voice**, labelled as such everywhere (owner 2026-12-20) | Owner: Kokoro "not natural"; chose free draft + paid final |
 
 ## 4. Components and status
 
@@ -108,6 +109,7 @@ flag-gated edits to shared files (owner chose the Maestro-only staging service a
 | Download my video (browser) | `lib/maestro/zero/browser-render.js` | Done: one button, progress, cancel; no developer steps shown | Playwright run below |
 | Studio hand-off + animated mode | `lib/maestro/studio-handoff.js`, `app/api/maestro/studio/route.js`, `lib/generation/render-style.js`, edits in `lib/music/likeness.js`, `lib/generation/{still-job,video-tiers,take-quality}.js`, `app/api/generate/route.js`, `app/api/jobs/[requestId]/route.js` | Done in code, **off**. Never run against Supabase/MUAPI (no paid renders by Claude, owner rule) | Tests 32–34 |
 | Natural voices | `lib/maestro/voices.js`, `lib/maestro/zero/natural-voice-browser.js`, `lib/maestro/zero/render.js`, `middleware.js` (CSP, `/maestro` only) | Done | Tests 30–31; browser + Node renders below |
+| Final voices (paid) | `lib/maestro/cloud-voices.js`, voice table in `lib/maestro/voices.js`, `app/api/maestro/voices/route.js`, `lib/maestro/zero/final-voice-browser.js`, `voicesFromSceneTakes` in browser-render | Done in code, **off**. Live MUAPI call **never run** (no key or MUAPI access in the dev container; needs the owner's go-ahead) | Tests 35–36; browser screenshot |
 
 ## 5. Pricing proposal (for owner + ChatGPT review — not live)
 
@@ -117,7 +119,7 @@ flag-gated edits to shared files (owner chose the Maestro-only staging service a
 - **Existing priced items** (AI video tiers, Director, exports) pass through with their current credits, unchanged.
 - **Safeguards:** per-job cap 2,500 credits, daily cap 6,000, confirmation at ≥150, balance check; never below cost. All configurable.
 - **Measured operating cost (CINEX ZERO render, this dev container, 4 vCPU Xeon 2.1 GHz):** episode 1 used 110.7 s node CPU + 47.4 s ffmpeg CPU for 61.6 s of 720p24 output ≈ 2.6 vCPU-minutes per output minute. At Railway's listed $0.000463 per vCPU-minute that is ≈ $0.0012 (0.12¢) of CPU per output minute, before memory. The proposal's placeholder `cloudRenderCentsPerOutputMinute: 4` is therefore very conservative; it stays marked `estimate` until measured on the Railway service itself.
-- **Open:** cloud voice provider not chosen (placeholder 3¢ per 1,000 characters); no Stripe price is needed because credits are already sold.
+- **Cloud voice:** ElevenLabs v3 dialogue on MUAPI, list $0.10 per 1,000 characters (2026-12-20; one MUAPI page says per generation, so the reservation covers 10¢ per scene). Charged at MUAPI's reported cost + margin. A typical 60 s episode (~900 characters) ≈ 9¢ cost ≈ 28 credits. To be confirmed on the first live call. No Stripe price is needed because credits are already sold.
 
 ## 6. Acceptance tests and evidence (2026-12-19, commit in section 8)
 
@@ -173,6 +175,7 @@ Reproduce: `node scripts/cinex-zero.mjs --premise "A bike courier discovers the 
 8. Code-drawn characters reach a clean TV-cartoon standard, not a hand-drawn studio sheet.
    AI-made reference *images* (identity conditioning for generative video) are not built yet;
    AI-designed rigs and creator uploads are.
+12. Final voices are used in Maestro's storyboard preview. Episodes made in the Studio are still voiced by the video model, guided by each character's final-voice description; feeding the recorded final voices into the Studio's lip sync is the next step, and the voices flag stays off until it is done.
 10. Studio hand-off never run end to end (needs Supabase + R2 + the owner's go-ahead for paid stills/takes). First live test: owner's at-cost admin account, one short episode on Budget tier.
 11. Browser voices on phones: WASM speech is slow on older phones (~6 s per line here); the preview falls back to cartoon voices if the model can't load.
 9. `maestro_character_looks` migration not applied (owner approval needed); until then the

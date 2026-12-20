@@ -513,3 +513,42 @@ test('animated projects get animation prompts; live-action prompts are unchanged
   assert.ok(anim.includes(ANIMATED_MOTION_RULE));
   assert.ok(!anim.includes(HUMAN_MOTION_RULE));
 });
+
+test('final voices: casting, acting cues and price shown before recording', async () => {
+  const { episodeDialogue, voiceQuote, settledVoiceCredits, ELEVEN_VOICE_IDS, actedText } = await import('../lib/maestro/cloud-voices.js');
+  const { elevenVoiceFor } = await import('../lib/maestro/voices.js');
+  const plan = planProduction({ premise: 'A courier finds a talking cat in a box.', cast: CAST, episodes: 1, episodeSeconds: 45, seed: 'ev' });
+  const reqs = episodeDialogue(plan, 1);
+  assert.ok(reqs.length > 0);
+  for (const r of reqs) for (const d of r.body.dialogue) assert.ok(ELEVEN_VOICE_IDS.includes(d.voice_id) && d.text.length > 0);
+  // Same character, same voice, every time; a chosen voice wins.
+  const rig = normalizeRig(plan.cast[0].rig);
+  assert.equal(elevenVoiceFor(rig.voice, plan.cast[0].name), elevenVoiceFor(rig.voice, plan.cast[0].name));
+  assert.equal(elevenVoiceFor({ ...rig.voice, eleven: 'JBFqnCBsd6RMkjVDRZzb' }, 'x'), 'JBFqnCBsd6RMkjVDRZzb');
+  assert.equal(normalizeRig({ voice: { eleven: 'not-a-voice' } }).voice.eleven, undefined);
+  assert.match(actedText({ text: 'No way [hack]', expression: 'surprised' }), /^\[surprised\] No way hack$/);
+  const q = voiceQuote(reqs);
+  assert.ok(q.max_credits >= q.typical_credits && q.typical_credits >= 1);
+  // Charged at MUAPI's real cost plus margin, never above the max, never below cost.
+  assert.ok(settledVoiceCredits(1e6, q) === q.max_credits);
+  const atCost = voiceQuote(reqs, { atCost: true });
+  assert.ok(atCost.typical_credits <= q.typical_credits);
+  assert.ok(settledVoiceCredits(2, q) >= 2);
+});
+
+test('a recorded scene is cut back into its lines at the pauses', async () => {
+  const { splitTurns } = await import('../lib/maestro/cloud-voices.js');
+  const { voicesFromSceneTakes } = await import('../lib/maestro/zero/browser-render.js');
+  const sr = 24000;
+  const speech = (s) => Float32Array.from({ length: Math.round(s * sr) }, (_, i) => Math.sin(i / 7) * 0.5);
+  const gap = (s) => new Float32Array(Math.round(s * sr));
+  const pcm = Float32Array.from([...speech(1.0), ...gap(0.5), ...speech(2.0), ...gap(0.12), ...gap(0.4), ...speech(0.8)]);
+  const parts = splitTurns(pcm, sr, [10, 20, 8]);
+  assert.equal(parts.length, 3);
+  assert.ok(Math.abs(parts[0].end / sr - 1.25) < 0.1, `first cut at ${parts[0].end / sr}`);
+  assert.ok(Math.abs(parts[1].end / sr - 3.76) < 0.1, `second cut at ${parts[1].end / sr}`);
+  const plan = planProduction({ premise: 'A courier finds a talking cat in a box.', cast: CAST, episodes: 1, episodeSeconds: 30, seed: 'sp' });
+  const sc = plan.episodes[0].scenes.find((s) => s.lines.length);
+  const voices = voicesFromSceneTakes(plan, 1, [{ sceneId: sc.id, samples: pcm, sampleRate: sr }]);
+  assert.equal(Object.keys(voices).length, sc.lines.filter((l) => l.text.trim()).length);
+});

@@ -43,11 +43,12 @@ import { characterPackage } from '@/lib/maestro/character-package';
 import { normalizeMaestroCharacter } from '@/lib/maestro/director-concept';
 import { lookOptions, nameAllowed } from '@/lib/maestro/uniqueness';
 import { getDirectorPricing, maestroLooks, requestMaestroCharacter } from '@/lib/cinexvideo-client';
-import { KOKORO_VOICE_IDS, kokoroSpeed, kokoroVoiceFor, voiceLabel } from '@/lib/maestro/voices';
+import { ELEVEN_VOICES, elevenVoiceFor, elevenVoiceLabel, KOKORO_VOICE_IDS, kokoroSpeed, kokoroVoiceFor, voiceLabel } from '@/lib/maestro/voices';
 
 const directorEnabled = process.env.NEXT_PUBLIC_CINEX_MAESTRO_DIRECTOR === 'on';
 // The cross-creator registry is on only after its migration is applied.
 const registryEnabled = process.env.NEXT_PUBLIC_CINEX_MAESTRO_LOOKS === 'on';
+const FINAL_VOICES_ON = process.env.NEXT_PUBLIC_CINEX_MAESTRO_VOICES === 'on';
 
 const PRESETS = [
   { label: 'Courier', rig: { hair: { style: 'ponytail' }, outfit: { top: { style: 'jacket', color: '#44bba4', accent: '#f2f4f3' }, bottom: { style: 'jeans', color: '#29335c' }, shoes: { style: 'sneakers' } }, accessory: 'bag', acting: { energy: 0.8, walk: 'brisk' } } },
@@ -292,6 +293,27 @@ export default function CharacterStudio({ input, setInput, plan, makePlan }) {
     }
     return undefined;
   };
+  const hearFinalVoice = async () => {
+    // The final voice, recorded once by the voice service (paid, about 1 credit).
+    setHearing('Recording a sample…');
+    try {
+      const { maestroVoices } = await import('@/lib/cinexvideo-client');
+      const { newRequestKey, playVoiceAudio } = await import('@/lib/maestro/zero/final-voice-browser');
+      const res = await maestroVoices('audition', {
+        voice_id: elevenVoiceFor(rig.voice, rig.name, rig.role),
+        text: `Hi, I'm ${rig.name.split(' ')[0]}. ${rig.goal || 'Let\'s make a show.'}`,
+        idempotency_key: newRequestKey(),
+      });
+      const take = res.scenes?.[0];
+      if (!take?.audio) throw new Error('The voice service did not answer. You were not charged.');
+      await playVoiceAudio(take.audio, take.mime);
+      setNotice(res.credits_charged != null ? `Sample cost ${res.credits_charged} credit${res.credits_charged === 1 ? '' : 's'}.` : '');
+    } catch (e) {
+      setNotice(e.status === 401 ? 'Sign in to hear final voices.' : e.message || 'The sample could not play.');
+    }
+    setHearing('');
+    return undefined;
+  };
   const upload = async (files, kind) => {
     if (!rightsOk) return setNotice('Please confirm you made this art or own the rights to it first.');
     const refs = [...rig.references];
@@ -450,14 +472,27 @@ export default function CharacterStudio({ input, setInput, plan, makePlan }) {
               <Select rig={rig} path="voice.accent" label="Accent" options={Object.keys(ACCENTS)} onChange={change} />
               <Select rig={rig} path="voice.delivery" label="Delivery" options={DELIVERIES} onChange={change} />
             </div>
+            <Range rig={rig} path="voice.rate" label="Speed (words per minute)" min={110} max={230} step={1} onChange={change} />
+            <h4>Final voice</h4>
+            <p className="maestro-muted">The voice {rig.name.split(' ')[0] || 'this character'} speaks with in your finished episodes: a studio-quality acted voice.</p>
             <label>
-              Natural voice
+              Final voice
+              <select value={elevenVoiceFor(rig.voice, rig.name, rig.role)} onChange={(e) => change('voice.eleven', e.target.value)}>
+                {ELEVEN_VOICES.map((v) => <option key={v.id} value={v.id}>{elevenVoiceLabel(v.id)}</option>)}
+              </select>
+            </label>
+            {FINAL_VOICES_ON
+              ? <button type="button" onClick={hearFinalVoice} disabled={Boolean(hearing)}>{hearing || 'Hear the final voice (1 credit)'}</button>
+              : <p className="maestro-muted">Final voice samples open soon.</p>}
+            <h4>Draft voice (free)</h4>
+            <p className="maestro-muted">A free stand-in used only in storyboard previews, so you can check timing before paying. It is replaced by the final voice above in your finished episode.</p>
+            <label>
+              Draft voice
               <select value={kokoroVoiceFor(rig.voice, rig.name)} onChange={(e) => change('voice.natural', e.target.value)}>
                 {KOKORO_VOICE_IDS.map((id) => <option key={id} value={id}>{voiceLabel(id)}</option>)}
               </select>
             </label>
-            <Range rig={rig} path="voice.rate" label="Speed (words per minute)" min={110} max={230} step={1} onChange={change} />
-            <button type="button" onClick={hearVoice} disabled={Boolean(hearing)}>{hearing || 'Hear this voice'}</button>
+            <button type="button" onClick={hearVoice} disabled={Boolean(hearing)}>{hearing || 'Hear the draft voice (free)'}</button>
           </details>
           <details>
             <summary>Acting profile</summary>

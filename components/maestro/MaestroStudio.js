@@ -16,13 +16,15 @@ import { COURSES, gradeLesson, academyProgress } from '@/lib/maestro/academy';
 import { quoteProduction, checkSpend } from '@/lib/maestro/pricing';
 import { applyDirectorDialogue, maestroDialogueInput, normalizeMaestroDialogue } from '@/lib/maestro/director-dialogue';
 import { maestroConceptText, normalizeMaestroConcept } from '@/lib/maestro/director-concept';
-import { getDirectorPricing, maestroStudio, requestMaestroConcept, requestMaestroDialogue, saveBlobToDevice } from '@/lib/cinexvideo-client';
+import { getDirectorPricing, maestroStudio, maestroVoices, requestMaestroConcept, requestMaestroDialogue, saveBlobToDevice } from '@/lib/cinexvideo-client';
 import { VIDEO_TIERS } from '@/lib/generation/video-tiers';
 import Link from 'next/link';
 import CharacterStudio from './CharacterStudio';
 
 // Paid cloud dialogue is offered only where the server mode is switched on.
 const directorDialogueEnabled = process.env.NEXT_PUBLIC_CINEX_MAESTRO_DIRECTOR === 'on';
+const FINAL_VOICES_ON = process.env.NEXT_PUBLIC_CINEX_MAESTRO_VOICES === 'on';
+const RADIO = { display: 'flex', alignItems: 'center', gap: 8, flexDirection: 'row' };
 
 const MEMORY_KEY = 'cinex.maestro.memory.v1';
 const DRAFT_KEY = 'cinex.maestro.draft.v1';
@@ -618,7 +620,18 @@ function ZeroPanel({ plan }) {
   const [cloudRender, setCloudRender] = useState(false);
   const [episode, setEpisode] = useState(plan.episodes[0]?.number || 1);
   const [job, setJob] = useState({ step: 'idle' });
+  const [voiceChoice, setVoiceChoice] = useState('draft');
+  const [finalQuote, setFinalQuote] = useState({ step: 'idle' });
   const abort = useRef(null);
+  useEffect(() => {
+    if (voiceChoice !== 'final') return undefined;
+    let live = true;
+    setFinalQuote({ step: 'loading' });
+    maestroVoices('quote', { plan, episode })
+      .then((r) => live && setFinalQuote({ step: 'ready', ...r.quote }))
+      .catch((e) => live && setFinalQuote({ step: 'error', message: e.status === 401 ? 'Sign in to use final voices.' : e.message }));
+    return () => { live = false; };
+  }, [voiceChoice, plan, episode]);
   const quote = useMemo(() => quoteProduction(plan, { mode, options: { cloudVoice, cloudRender } }), [plan, mode, cloudVoice, cloudRender]);
   const spend = checkSpend({ quoteCredits: quote.total_credits });
   useEffect(() => () => abort.current?.abort(), []);
@@ -629,23 +642,43 @@ function ZeroPanel({ plan }) {
     const started = Date.now();
     setJob({ step: 'working', percent: 0, label: 'Getting the voices ready…' });
     try {
-      const { renderEpisodeInBrowser, recordNaturalVoices } = await import('@/lib/maestro/zero/browser-render');
-      let voices = {};
-      let natural = true;
-      try {
-        const { loadNaturalVoices, speakNatural } = await import('@/lib/maestro/zero/natural-voice-browser');
-        const tts = await loadNaturalVoices(({ loaded, total }) => {
-          if (!total) return;
-          setJob({ step: 'working', percent: Math.round((loaded / total) * 100), label: `Downloading the free voices (one time only, ${Math.round(total / 1e6)} MB)…` });
-        });
-        voices = await recordNaturalVoices(plan, episode, (text, opts) => speakNatural(tts, text, opts), {
-          signal: controller.signal,
-          onProgress: ({ done, total }) => setJob({ step: 'working', percent: Math.round((done / total) * 100), label: `Recording the voices… line ${done} of ${total}` }),
-        });
-      } catch (e) {
-        if (e?.name === 'AbortError') throw e;
-        natural = false;
+      const { renderEpisodeInBrowser, recordNaturalVoices, voicesFromSceneTakes } = await import('@/lib/maestro/zero/browser-render');
+      let finalVoices = {};
+      let charged = null;
+      if (voiceChoice === 'final') {
+        setJob({ step: 'working', percent: 5, label: 'Recording the final voices…' });
+        const { decodeVoiceAudio, newRequestKey } = await import('@/lib/maestro/zero/final-voice-browser');
+        const res = await maestroVoices('record', { plan, episode, idempotency_key: newRequestKey() });
+        charged = res.credits_charged;
+        const takes = [];
+        for (const sc of res.scenes || []) {
+          if (!sc.audio) continue;
+          try { takes.push({ sceneId: sc.sceneId, ...(await decodeVoiceAudio(sc.audio)) }); } catch { /* falls back to the draft voice */ }
+        }
+        finalVoices = voicesFromSceneTakes(plan, episode, takes);
       }
+      const ep0 = plan.episodes.find((e) => e.number === episode);
+      const lineCount = (ep0?.scenes || []).reduce((a, sc) => a + sc.lines.filter((l) => String(l.text || '').trim()).length, 0);
+      let voices = finalVoices;
+      let natural = true;
+      if (Object.keys(finalVoices).length < lineCount) {
+        try {
+          const { loadNaturalVoices, speakNatural } = await import('@/lib/maestro/zero/natural-voice-browser');
+          const tts = await loadNaturalVoices(({ loaded, total }) => {
+            if (!total) return;
+            setJob({ step: 'working', percent: Math.round((loaded / total) * 100), label: `Downloading the free draft voices (one time only, ${Math.round(total / 1e6)} MB)…` });
+          });
+          const drafts = await recordNaturalVoices(plan, episode, (text, opts) => speakNatural(tts, text, opts), {
+            signal: controller.signal,
+            onProgress: ({ done, total }) => setJob({ step: 'working', percent: Math.round((done / total) * 100), label: `Recording the draft voices… line ${done} of ${total}` }),
+          });
+          voices = { ...drafts, ...finalVoices };
+        } catch (e) {
+          if (e?.name === 'AbortError') throw e;
+          natural = false;
+        }
+      }
+      const usedFinal = Object.keys(finalVoices).length;
       const drawStart = Date.now();
       const result = await renderEpisodeInBrowser(plan, {
         episode,
@@ -662,10 +695,10 @@ function ZeroPanel({ plan }) {
       const ep = plan.episodes.find((e) => e.number === episode);
       const name = `${plan.series.title} - Episode ${episode} - ${ep?.title || ''}`.replace(/[^a-z0-9 \-]+/gi, '').trim();
       saveBlobToDevice(result.blob, `${name}.mp4`);
-      setJob({ step: 'done', seconds: Math.round(result.seconds), natural, took: Math.round((Date.now() - started) / 1000) });
+      setJob({ step: 'done', seconds: Math.round(result.seconds), natural, usedFinal, allFinal: usedFinal >= lineCount, charged, took: Math.round((Date.now() - started) / 1000) });
     } catch (e) {
       if (e?.name === 'AbortError') return setJob({ step: 'idle' });
-      setJob({ step: 'error', message: e.message || 'The video could not be made.' });
+      setJob({ step: 'error', message: e.status === 401 ? 'Sign in to use final voices.' : e.message || 'The video could not be made.' });
     }
     return undefined;
   };
@@ -676,7 +709,20 @@ function ZeroPanel({ plan }) {
 
       <div className="maestro-download">
         <h2>Free storyboard preview</h2>
-        <p className="maestro-muted">A quick cartoon storyboard of your episode with natural voices, so you can check the story, timing and dialogue before you pay for anything. It is made on this device: nothing is uploaded and nothing is charged.</p>
+        <p className="maestro-muted">A quick cartoon storyboard of your episode, so you can check the story, timing and dialogue before you pay for anything. It is made on this device.</p>
+        <p className="maestro-banner"><strong>Draft voices.</strong> The free voices in this preview are stand-ins for checking timing only. Your finished episode replaces them with each character&apos;s final voice, which you choose in Character Studio.</p>
+        {FINAL_VOICES_ON && (
+          <fieldset style={{ border: 0, padding: 0, display: 'grid', gap: 8 }}>
+            <legend>Voices in this preview</legend>
+            <label style={RADIO}><input type="radio" name="voices" checked={voiceChoice === 'draft'} disabled={job.step === 'working'} onChange={() => setVoiceChoice('draft')} /> Draft voices (free)</label>
+            <label style={RADIO}>
+              <input type="radio" name="voices" checked={voiceChoice === 'final'} disabled={job.step === 'working'} onChange={() => setVoiceChoice('final')} /> Final voices
+              {voiceChoice === 'final' && finalQuote.step === 'ready' && ` (about ${finalQuote.typical_credits} credits, never more than ${finalQuote.max_credits})`}
+              {voiceChoice === 'final' && finalQuote.step === 'loading' && ' (getting the price…)'}
+            </label>
+            {voiceChoice === 'final' && finalQuote.step === 'error' && <p className="maestro-muted">{finalQuote.message}</p>}
+          </fieldset>
+        )}
         <div className="maestro-row">
           <label>
             Episode
@@ -694,9 +740,16 @@ function ZeroPanel({ plan }) {
             <button type="button" onClick={() => abort.current?.abort()}>Cancel</button>
           </div>
         ) : (
-          <button type="button" className="maestro-big" onClick={make}>Download free preview</button>
+          <button type="button" className="maestro-big" disabled={voiceChoice === 'final' && finalQuote.step !== 'ready'} onClick={make}>{voiceChoice === 'final' && finalQuote.step === 'ready' ? `Download preview with final voices (about ${finalQuote.typical_credits} credits)` : 'Download free preview'}</button>
         )}
-        {job.step === 'done' && <p className="maestro-banner">Your {job.seconds}-second preview is saved to your device.{job.natural ? '' : ' The natural voices could not load on this device, so cartoon voices were used.'}</p>}
+        {job.step === 'done' && (
+          <p className="maestro-banner">
+            Your {job.seconds}-second preview is saved to your device.
+            {job.allFinal ? ' It uses the final voices.' : job.usedFinal ? ' Some lines use draft voices because the final voice could not be recorded for them.' : ' It uses draft voices, which are replaced by the final voices in your finished episode.'}
+            {job.natural ? '' : ' The draft voices could not load on this device, so simple cartoon voices were used.'}
+            {job.charged != null ? ` Charged ${job.charged} credits.` : ''}
+          </p>
+        )}
         {job.step === 'error' && <p className="maestro-banner">{job.message}</p>}
       </div>
 
