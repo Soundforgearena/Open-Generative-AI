@@ -26,13 +26,7 @@ const STORAGE_ORIGIN = (() => {
     }
 })();
 
-// Maestro's free natural voices (Kokoro, Apache-2.0) run in the browser: the
-// engine and its WebAssembly runtime are served from this site; only the
-// model files download from Hugging Face. Allowed on the Maestro page only.
-const MAESTRO_VOICE_CONNECT = ' https://huggingface.co https://*.hf.co';
-
-function addSecurityHeaders(response, pathname = '') {
-    const maestro = pathname === '/maestro' || pathname.startsWith('/maestro/');
+function addSecurityHeaders(response) {
     // Prevent MIME type sniffing (CWE-693)
     response.headers.set('X-Content-Type-Options', 'nosniff');
     // Prevent clickjacking (CWE-1021)
@@ -49,13 +43,13 @@ function addSecurityHeaders(response, pathname = '') {
         'Content-Security-Policy',
         [
             "default-src 'self'",
-            `script-src 'self' 'unsafe-eval' 'unsafe-inline' https://accounts.google.com`,
+            "script-src 'self' 'unsafe-eval' 'unsafe-inline' https://accounts.google.com",
             "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
             'img-src \'self\' data: blob: https:',
             'media-src \'self\' data: blob: https:',
             // Google Drive and Dropbox uploads go straight from the browser to the
             // user's own cloud account when they choose to save there.
-            `connect-src 'self' https://muapi.ai https://*.muapi.ai https://www.googleapis.com https://oauth2.googleapis.com https://accounts.google.com https://api.dropboxapi.com https://content.dropboxapi.com${SUPABASE_ORIGIN ? ` ${SUPABASE_ORIGIN}` : ''}${STORAGE_ORIGIN ? ` ${STORAGE_ORIGIN}` : ''}${maestro ? MAESTRO_VOICE_CONNECT : ''}`,
+            `connect-src 'self' https://muapi.ai https://*.muapi.ai https://www.googleapis.com https://oauth2.googleapis.com https://accounts.google.com https://api.dropboxapi.com https://content.dropboxapi.com${SUPABASE_ORIGIN ? ` ${SUPABASE_ORIGIN}` : ''}${STORAGE_ORIGIN ? ` ${STORAGE_ORIGIN}` : ''}`,
             'frame-src https://accounts.google.com',
             "font-src 'self' data: https://fonts.gstatic.com",
         ].join('; ')
@@ -142,7 +136,7 @@ export async function middleware(request) {
     // (same "set in middleware, read via headers() in the root layout"
     // trick the main muapi client uses — see docs/localization.md).
     response.headers.set('x-locale', getLocaleFromPathname(url.pathname));
-    return addSecurityHeaders(response, url.pathname);
+    return addSecurityHeaders(response);
 }
 
 // Match all paths for security headers. Exclude Next.js internal paths.

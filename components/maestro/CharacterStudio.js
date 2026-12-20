@@ -43,7 +43,7 @@ import { characterPackage } from '@/lib/maestro/character-package';
 import { normalizeMaestroCharacter } from '@/lib/maestro/director-concept';
 import { lookOptions, nameAllowed } from '@/lib/maestro/uniqueness';
 import { getDirectorPricing, maestroLooks, requestMaestroCharacter } from '@/lib/cinexvideo-client';
-import { ELEVEN_VOICES, elevenVoiceFor, elevenVoiceLabel, KOKORO_VOICE_IDS, kokoroSpeed, kokoroVoiceFor, voiceLabel } from '@/lib/maestro/voices';
+import { ELEVEN_VOICES, elevenVoiceFor, elevenVoiceLabel } from '@/lib/maestro/voices';
 
 const directorEnabled = process.env.NEXT_PUBLIC_CINEX_MAESTRO_DIRECTOR === 'on';
 // The cross-creator registry is on only after its migration is applied.
@@ -69,7 +69,6 @@ const SHEETS = [
   ['model', 'Model sheet'],
 ];
 
-const BCP47 = { us: 'en-US', uk: 'en-GB', scottish: 'en-GB', caribbean: 'en-JM', received: 'en-GB', northern: 'en-GB' };
 
 function setPath(obj, path, value) {
   const out = structuredClone(obj);
@@ -266,33 +265,6 @@ export default function CharacterStudio({ input, setInput, plan, makePlan }) {
     writeRig({ ...o, goal: rig.goal, flaw: rig.flaw, personality: rig.personality, references: rig.references, wardrobe: rig.wardrobe, voice: rig.voice, acting: rig.acting });
     setOptions([]);
   };
-  const hearVoice = async () => {
-    // The free natural voice this character really speaks with.
-    setHearing('Getting the voice ready…');
-    try {
-      const { loadNaturalVoices, speakNatural } = await import('@/lib/maestro/zero/natural-voice-browser');
-      const tts = await loadNaturalVoices(({ loaded, total }) => total && setHearing(`Downloading the free voices (one time only)… ${Math.round((loaded / total) * 100)}%`));
-      setHearing('Speaking…');
-      const { samples, sampleRate } = await speakNatural(tts, `Hi, I'm ${rig.name.split(' ')[0]}. ${rig.goal || 'Let\'s make a show.'}`, { voice: kokoroVoiceFor(rig.voice, rig.name), speed: kokoroSpeed(rig.voice) });
-      const ctx = new AudioContext();
-      const buf = ctx.createBuffer(1, samples.length, sampleRate);
-      buf.copyToChannel(Float32Array.from(samples), 0);
-      const src = ctx.createBufferSource();
-      src.buffer = buf;
-      src.connect(ctx.destination);
-      src.onended = () => ctx.close();
-      src.start();
-      setHearing('');
-    } catch {
-      setHearing('');
-      if (typeof window === 'undefined' || !window.speechSynthesis) return setNotice('This device could not play the voice.');
-      const u = new SpeechSynthesisUtterance(`Hi, I'm ${rig.name.split(' ')[0]}.`);
-      u.lang = BCP47[rig.voice.accent] || 'en-US';
-      window.speechSynthesis.cancel();
-      window.speechSynthesis.speak(u);
-    }
-    return undefined;
-  };
   const hearFinalVoice = async () => {
     // The final voice, recorded once by the voice service (paid, about 1 credit).
     setHearing('Recording a sample…');
@@ -472,27 +444,16 @@ export default function CharacterStudio({ input, setInput, plan, makePlan }) {
               <Select rig={rig} path="voice.accent" label="Accent" options={Object.keys(ACCENTS)} onChange={change} />
               <Select rig={rig} path="voice.delivery" label="Delivery" options={DELIVERIES} onChange={change} />
             </div>
-            <Range rig={rig} path="voice.rate" label="Speed (words per minute)" min={110} max={230} step={1} onChange={change} />
-            <h4>Final voice</h4>
             <p className="maestro-muted">The voice {rig.name.split(' ')[0] || 'this character'} speaks with in your finished episodes: a studio-quality acted voice.</p>
             <label>
-              Final voice
+              Voice
               <select value={elevenVoiceFor(rig.voice, rig.name, rig.role)} onChange={(e) => change('voice.eleven', e.target.value)}>
                 {ELEVEN_VOICES.map((v) => <option key={v.id} value={v.id}>{elevenVoiceLabel(v.id)}</option>)}
               </select>
             </label>
             {FINAL_VOICES_ON
-              ? <button type="button" onClick={hearFinalVoice} disabled={Boolean(hearing)}>{hearing || 'Hear the final voice (1 credit)'}</button>
-              : <p className="maestro-muted">Final voice samples open soon.</p>}
-            <h4>Draft voice (free)</h4>
-            <p className="maestro-muted">A free stand-in used only in storyboard previews, so you can check timing before paying. It is replaced by the final voice above in your finished episode.</p>
-            <label>
-              Draft voice
-              <select value={kokoroVoiceFor(rig.voice, rig.name)} onChange={(e) => change('voice.natural', e.target.value)}>
-                {KOKORO_VOICE_IDS.map((id) => <option key={id} value={id}>{voiceLabel(id)}</option>)}
-              </select>
-            </label>
-            <button type="button" onClick={hearVoice} disabled={Boolean(hearing)}>{hearing || 'Hear the draft voice (free)'}</button>
+              ? <button type="button" onClick={hearFinalVoice} disabled={Boolean(hearing)}>{hearing || 'Hear this voice (1 credit)'}</button>
+              : <p className="maestro-muted">Voice samples open soon.</p>}
           </details>
           <details>
             <summary>Acting profile</summary>
@@ -541,7 +502,7 @@ export default function CharacterStudio({ input, setInput, plan, makePlan }) {
       <div className="cs-profiles">
         <div>
           <h4>Voice profile</h4>
-          <p className="maestro-muted">{pkg.voice_profile.voice} · {pkg.voice_profile.accent} accent · {pkg.voice_profile.delivery} delivery · pitch {pkg.voice_profile.pitch} · {pkg.voice_profile.rate_wpm} wpm</p>
+          <p className="maestro-muted">{pkg.voice_profile.voice} · {pkg.voice_profile.delivery} delivery</p>
         </div>
         <div>
           <h4>Acting profile</h4>

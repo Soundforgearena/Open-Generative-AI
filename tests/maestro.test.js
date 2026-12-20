@@ -351,7 +351,7 @@ test('the character package has every sheet and both profiles', async () => {
     assert.ok(!pkg.sheets[k].includes('NaN'), `${k} has no NaN`);
   }
   assert.equal(pkg.hash, asset.hash);
-  assert.ok(pkg.voice_profile.espeak_language.startsWith('en'));
+  assert.match(pkg.voice_profile.voice_id, /^[A-Za-z0-9]{20}$/);
   assert.ok(['low-key', 'natural', 'big'].includes(pkg.acting_profile.energy_label));
 });
 
