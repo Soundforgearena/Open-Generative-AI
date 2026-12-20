@@ -10,6 +10,7 @@ test('CinexBridge migration is repeatable, idempotent and denies client roles; w
    create role anon;create role authenticated;create role service_role;
    create schema auth;create table auth.users(id uuid primary key);
    create table public.projects(id uuid primary key,owner_id uuid not null references auth.users(id),lane text,title text,logline text,visual_identity jsonb,director_plan jsonb,status text);
+   create table public.scenes(id uuid primary key default gen_random_uuid(),project_id uuid references public.projects(id));
    create table public.project_assets(id uuid primary key default gen_random_uuid(),project_id uuid references public.projects(id),storage_path text);
    insert into auth.users values ('${user}'),('${other}');
   `);
@@ -34,6 +35,14 @@ test('CinexBridge migration is repeatable, idempotent and denies client roles; w
   assert.equal(await complete(claimed.lease_token,script),false);
   const saved=(await db.query('select director_plan,status from public.projects')).rows[0];
   assert.equal(saved.director_plan.cinexbridge.screenplay,script);assert.equal(saved.director_plan.cinexbridge.worker_status,'prepared');assert.equal(saved.status,'draft');
+  const revision=async(owner,key,previous,next,hash)=>(await db.query('select cinexbridge_revise_draft($1::uuid,$2::uuid,$3,$4,$5,$6) result',[owner,project,key,previous,next,hash])).rows[0].result;
+  assert.deepEqual(await revision(other,'bad',script,'new','hash2'),{error:'not_found'});
+  const revised=await revision(user,'r1',script,'new words','hash2');
+  assert.equal(revised.status,'queued');
+  assert.deepEqual(await revision(user,'r1',script,'new words','hash2'),revised);
+  assert.deepEqual(await revision(user,'r2',script,'stale','hash3'),{error:'stale_screenplay'});
+  await db.query('insert into public.scenes(project_id) values($1::uuid)',[project]);
+  assert.deepEqual(await revision(user,'r3','new words','blocked','hash4'),{error:'production_locked'});
   for(const role of ['anon','authenticated']){
    await db.exec('set role '+role);
    await assert.rejects(db.query('select * from public.cinexbridge_connections'),e=>e.code==='42501');

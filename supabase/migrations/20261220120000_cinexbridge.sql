@@ -106,3 +106,46 @@ begin
 end $$;
 revoke all on function public.cinexbridge_complete_job(uuid,uuid,text,jsonb) from public,anon,authenticated;
 grant execute on function public.cinexbridge_complete_job(uuid,uuid,text,jsonb) to service_role;
+
+create table if not exists public.cinexbridge_script_versions (
+ id uuid primary key default gen_random_uuid(), user_id uuid not null references auth.users(id) on delete cascade,
+ project_id uuid not null references public.projects(id) on delete cascade,
+ revision_key text not null, previous_screenplay text not null, new_hash text not null, created_at timestamptz not null default now(),
+ unique(user_id,project_id,revision_key)
+);
+alter table public.cinexbridge_script_versions enable row level security;
+revoke all on public.cinexbridge_script_versions from public,anon,authenticated;
+grant select,insert,update,delete on public.cinexbridge_script_versions to service_role;
+
+-- Creators may revise an imported unplanned draft, never an existing scene,
+-- locked take or in-production episode. The old text is retained privately.
+create or replace function public.cinexbridge_revise_draft(p_user_id uuid,p_project_id uuid,p_revision_key text,p_previous text,p_next text,p_new_hash text)
+returns jsonb language plpgsql security invoker set search_path=public as $$
+declare p public.projects%rowtype; v public.cinexbridge_script_versions%rowtype;
+begin
+  select * into p from public.projects where id=p_project_id and owner_id=p_user_id for update;
+  if not found then return jsonb_build_object('error','not_found'); end if;
+  select * into v from public.cinexbridge_script_versions where user_id=p_user_id and project_id=p_project_id and revision_key=p_revision_key;
+  if found then
+    if v.new_hash<>p_new_hash then return jsonb_build_object('error','revision_key_conflict'); end if;
+    return jsonb_build_object('project_id',p_project_id,'revision_id',v.id,'status','queued');
+  end if;
+  if p.status<>'draft' or p.director_plan#>'{cinexbridge}' is null or exists(select 1 from public.scenes s where s.project_id=p_project_id) then
+    return jsonb_build_object('error','production_locked');
+  end if;
+  if coalesce(p.director_plan#>>'{cinexbridge,screenplay}','')<>p_previous then return jsonb_build_object('error','stale_screenplay'); end if;
+  if char_length(p_next) not between 1 and 40000 or char_length(p_revision_key) not between 1 and 128 then return jsonb_build_object('error','invalid_revision'); end if;
+  insert into public.cinexbridge_script_versions(user_id,project_id,revision_key,previous_screenplay,new_hash)
+    values(p_user_id,p_project_id,p_revision_key,p_previous,p_new_hash) returning * into v;
+  update public.projects set director_plan=jsonb_set(
+    director_plan,
+    '{cinexbridge}',
+    ((director_plan->'cinexbridge')-'script_segments'-'worker_status') || jsonb_build_object('screenplay',p_next,'worker_status','queued'),
+    true
+  ) where id=p_project_id and owner_id=p_user_id;
+  insert into public.cinexbridge_jobs(user_id,project_id,status) values(p_user_id,p_project_id,'queued')
+  on conflict(project_id) do update set status='queued',attempts=0,lease_token=null,lease_until=null,next_attempt_at=now(),last_error=null;
+  return jsonb_build_object('project_id',p_project_id,'revision_id',v.id,'status','queued');
+end $$;
+revoke all on function public.cinexbridge_revise_draft(uuid,uuid,text,text,text,text) from public,anon,authenticated;
+grant execute on function public.cinexbridge_revise_draft(uuid,uuid,text,text,text,text) to service_role;
