@@ -34,6 +34,7 @@ import { sliceForBeatDance } from '../../../lib/music/beat-slice.js';
 import { danceStyleFor } from '../../../lib/music/dance-style.js';
 import { dialoguePrompt, parseShotDirection, sceneDialogue } from '../../../lib/studio/studio-model.js';
 import { BEST_DANCE_MODEL, BEST_VIDEO_MODEL, clipSeconds, isTierVideoModel, projectVideoTier, resolutionFor, tierVideoPayload, videoModelForTake, videoModelForTier } from '../../../lib/generation/video-tiers.js';
+import { isAnimated } from '../../../lib/generation/render-style.js';
 import { performWords } from '../../../lib/director/emotion.js';
 import { MOTION_MAX_MS, MOTION_MIN_MS, MOTION_MODEL, motionPrompt, sceneMotion, trimMotionClip } from '../../../lib/music/motion.js';
 import { swapNotice, swapRealPeople } from '../../../lib/moderation/likeness-swap.js';
@@ -228,12 +229,15 @@ export async function POST(request) {
     // below while it was declared later threw "Cannot access 'episodeShot'
     // before initialization" for every scene with a real face.
     let episodeShot = false;
+    // Maestro shows are animated: animation rules instead of live action.
+    let animatedShot = false;
     if (operation === 'video' && sceneId) {
       likeness = await resolveSceneLikeness(sceneId);
       if (likeness) {
         const project = await projectFor(likeness.scene?.project_id);
         model = videoModelForTier(projectVideoTier(project));
         episodeShot = project?.lane !== 'music_video';
+        animatedShot = isAnimated(project?.visual_identity);
       }
     }
 
@@ -264,6 +268,7 @@ export async function POST(request) {
       const project = await projectFor(sc.project_id);
       model = videoModelForTier(projectVideoTier(project));
       episodeShot = project?.lane !== 'music_video';
+      animatedShot = isAnimated(project?.visual_identity);
       const windowMs = Number(sc.end_ms) - Number(sc.start_ms);
       // engine 'two_step' = the fallback when the singing model is busy:
       // clip from the still, then a separate lip sync (priced separately).
@@ -736,6 +741,7 @@ export async function POST(request) {
         duration: durationSeconds,
         resolution,
         aspectRatio: input.aspect_ratio,
+        animated: animatedShot,
         spoken,
         episode: episodeShot,
         safety: SAFETY_RULE,

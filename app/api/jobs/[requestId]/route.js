@@ -19,6 +19,7 @@ import { muapiOutput, firstOutputUrl } from '../../../../lib/providers/muapi-out
 import { attemptIsStuck, handleFailover } from '../../../../lib/generation/failover.js';
 import { currentRequestId, handleBusyFailure } from '../../../../lib/generation/busy-retry.js';
 import { canRemakeTake, checkTakeQuality, handleQualityRemake } from '../../../../lib/generation/take-quality.js';
+import { isAnimated } from '../../../../lib/generation/render-style.js';
 import { adoptFinishedTake } from '../../../../lib/generation/adopt-take.js';
 import { shortfallCents } from '../../../../lib/billing/under-cost.js';
 
@@ -116,7 +117,12 @@ export async function GET(request, { params }) {
     // the super admin's review queue.
     let blockedTake = null;
     if (status === 'completed' && outputUrl) {
-      const verdict = await checkTakeOnce(job.id, outputUrl, { quality: canRemakeTake(job.output?.busy_retry) ? checkTakeQuality : null });
+      // Maestro shows are animated: judged as animation, not live action.
+      const takeProject = job.project_id && canRemakeTake(job.output?.busy_retry)
+        ? await selectOne('projects', { id: `eq.${job.project_id}` }, 'visual_identity').catch(() => null)
+        : null;
+      const animated = isAnimated(takeProject?.visual_identity);
+      const verdict = await checkTakeOnce(job.id, outputUrl, { quality: canRemakeTake(job.output?.busy_retry) ? ({ imageUrls }) => checkTakeQuality({ imageUrls, animated }) : null });
       if (verdict.pending) return Response.json({ status: 'running', output_url: null, scene_version: job.scene_version, checking: true });
       await handleModeration(verdict, { userId: user.id, kind: 'take', where: `take_${job.operation || 'video'}`, projectId: job.project_id || null, sceneId: job.scene_id || null, mediaUrl: outputUrl }, { insertRows, updateRows });
       if (!verdict.allowed) blockedTake = verdict;

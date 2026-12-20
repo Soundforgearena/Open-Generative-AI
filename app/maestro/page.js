@@ -14,7 +14,7 @@ export default function MaestroPage() {
     <CinexRoutePage
       eyebrow="CineXVideo Maestro"
       title="Maestro: your animated show, start to finish"
-      description="The Showrunner plans your series, the Production Bible locks every character's look, Toon Studio animates it, and CINEX ZERO renders it on your own computer with no AI fees."
+      description="The Showrunner plans your series and the Character Studio designs your cast. Check the story for free in a storyboard preview, then make the finished episode with AI video, with the price shown before anything runs."
     >
       {enabled ? <MaestroStudio /> : <p className="cinex-demo-indicator">Maestro is in staging and is not open yet.</p>}
       <Link href="/create" className="cinex-route-secondary-link">Make an AI video instead</Link>

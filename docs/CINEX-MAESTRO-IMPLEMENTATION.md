@@ -83,6 +83,10 @@ flag-gated edits to shared files (owner chose the Maestro-only staging service a
 | ADR-12 | Unique looks: look vector + weighted distance (`MIN_LOOK_DISTANCE` 4) + quantised fingerprint; server registry `maestro_character_looks` stores only fingerprint and vector; famous character names blocked | Owner: no two creators get the same character, no copyrighted characters. |
 | ADR-13 | Free render runs in the browser (WebCodecs H.264 + AAC/Opus, mp4-muxer MIT); customers never see command-line steps | Owner: "Why is this showing?" (CLI box). |
 | ADR-14 | New flags: `CINEX_MAESTRO_LOOKS` + `NEXT_PUBLIC_CINEX_MAESTRO_LOOKS` (registry); Director modes `maestro_concept`, `maestro_character` share the existing `CINEX_MAESTRO_DIRECTOR` flags | Merge stays behaviour-neutral. |
+| ADR-15 | **Owner decision 2026-12-20: finished episodes are AI video; the code-drawn cartoon is a free storyboard preview.** Maestro hands the plan to the existing Studio series pipeline (`/api/maestro/studio`, flag `CINEX_MAESTRO_STUDIO` + `NEXT_PUBLIC_CINEX_MAESTRO_STUDIO`). Sending is free; every still and take is priced and confirmed in the Studio exactly as today | Owner: robotic voices and puppet animation were not acceptable; only AI video reaches the reference quality. |
+| ADR-16 | Animated render style: `visual_identity.render_style = 'animated'` (set only by the Maestro hand-off) swaps the live-action still prompt, still check, video motion rule and take check for animation versions (`lib/generation/render-style.js`). Projects without the field are byte-for-byte unchanged (tested) | The Studio was hard-wired to photoreal ("real skin with pores"), which would turn a cartoon into live action. |
+| ADR-17 | Cast sheet as the picture reference: the server draws one sheet of the whole cast from the saved rigs (sharp) and stores it in R2; `resolveCastReference` uses it for animated projects instead of the first approved still. Same existing price as cast-matched stills | Characters match from the first scene, with no upload from the creator's device. |
+| ADR-18 | Natural voices: Kokoro-82M (Apache-2.0) runs on the creator's device. Engine (`public/vendor/kokoro/kokoro.web.js`, 2 MB) and its ONNX WebAssembly runtime (pinned devDependency `onnxruntime-web`, copied by `scripts/vendor-voice-runtime.mjs` at build) are served from our site; only model files (92 MB, once, cached) come from Hugging Face, allowed in CSP on `/maestro` only. Node render uses `kokoro-js` when installed, else espeak-ng, else toon voice | Free, no API, no account; replaces espeak. |
 
 ## 4. Components and status
 
@@ -102,6 +106,8 @@ flag-gated edits to shared files (owner chose the Maestro-only staging service a
 | AI Director on Maestro page | `lib/maestro/director-concept.js`, `/api/director` modes `maestro_concept`, `maestro_character` | Done in code, **off**. Strict JSON schemas; briefs forbid real people, existing characters, brands. Live call **unverified** | Tests 27–28 |
 | Unique, non-copyrighted looks | `lib/maestro/uniqueness.js`, `app/api/maestro/looks/route.js`, migration `20261219235500_maestro_character_looks.sql` | Done in code, **off** until migration applied; local option generation works now | Test 26 |
 | Download my video (browser) | `lib/maestro/zero/browser-render.js` | Done: one button, progress, cancel; no developer steps shown | Playwright run below |
+| Studio hand-off + animated mode | `lib/maestro/studio-handoff.js`, `app/api/maestro/studio/route.js`, `lib/generation/render-style.js`, edits in `lib/music/likeness.js`, `lib/generation/{still-job,video-tiers,take-quality}.js`, `app/api/generate/route.js`, `app/api/jobs/[requestId]/route.js` | Done in code, **off**. Never run against Supabase/MUAPI (no paid renders by Claude, owner rule) | Tests 32–34 |
+| Natural voices | `lib/maestro/voices.js`, `lib/maestro/zero/natural-voice-browser.js`, `lib/maestro/zero/render.js`, `middleware.js` (CSP, `/maestro` only) | Done | Tests 30–31; browser + Node renders below |
 
 ## 5. Pricing proposal (for owner + ChatGPT review — not live)
 
@@ -132,6 +138,10 @@ flag-gated edits to shared files (owner chose the Maestro-only staging service a
 | Character Studio layout | Desktop 1280 and iPhone 13 (390) with no horizontal scroll |
 | Uniqueness | Copy and rename refused; random pairs p1 distance 8.3, median 14; options pairwise distinct; "Homer Simpson", "Mario" blocked, "Mario Lopez" allowed |
 | Demo v2 render (new characters) | Ep 1 62.54 s / 1,501 frames / 68.7 s wall; Ep 2 63.41 s / 1,522 frames / 81.5 s wall; espeak-ng; 0 API calls; 0 credits. Files in `maestro-demo/v2/` |
+| **Round 3 (2026-12-20)** `npm test` | 610/610 pass; `tests/maestro.test.js` 34/34; lint: no errors |
+| Kokoro in Node (this container, 4 vCPU) | Model load 2.7 s; 3 lines in 1.6–2.9 s each; demo ep 1 66.34 s / 1,592 frames / 97 s wall, ep 2 66.38 s / 97.1 s wall; voice engine `kokoro`. One-time model download from Hugging Face (not a generation API, $0) |
+| Kokoro in the browser (headless Chromium, `next start`) | First attempt blocked by CSP, then by the CDN runtime: fixed (CSP on `/maestro`, runtime self-hosted). Final run: 92 MB model download, 19 lines recorded in ~115 s (WASM, no GPU), 58.6 s preview MP4 in 164 s total, 0 console errors |
+| Hand-off converter | Demo plan → 9 + 9 Studio scenes of 6–10 s (68 s / 69 s vs 68 s estimated); every scene passes `normalizeDirectorPlan`; cards include look, outfit and voice |
 
 Demo files are in the project's shared files under `maestro-demo/` (the file store adds
 metadata, so its copies hash differently; contents and durations are identical).
@@ -163,6 +173,8 @@ Reproduce: `node scripts/cinex-zero.mjs --premise "A bike courier discovers the 
 8. Code-drawn characters reach a clean TV-cartoon standard, not a hand-drawn studio sheet.
    AI-made reference *images* (identity conditioning for generative video) are not built yet;
    AI-designed rigs and creator uploads are.
+10. Studio hand-off never run end to end (needs Supabase + R2 + the owner's go-ahead for paid stills/takes). First live test: owner's at-cost admin account, one short episode on Budget tier.
+11. Browser voices on phones: WASM speech is slow on older phones (~6 s per line here); the preview falls back to cartoon voices if the model can't load.
 9. `maestro_character_looks` migration not applied (owner approval needed); until then the
    uniqueness check is per device only.
 6. espeak-ng is not in the production Docker image (only matters for server-side rendering,

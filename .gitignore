@@ -41,3 +41,6 @@ out/
 .env
 .env.*
 !.env.example
+
+# Maestro voice runtime (copied from node_modules at build time)
+public/vendor/kokoro/ort-wasm-*

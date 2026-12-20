@@ -426,3 +426,90 @@ test('the in-browser renderer builds the same timeline and audio mix without a s
   for (const v of tl.mix) peak = Math.max(peak, Math.abs(v));
   assert.ok(peak > 0.05 && peak <= 1);
 });
+
+test('natural voices: each character gets a stable Kokoro voice that fits its accent and gender', async () => {
+  const { KOKORO_VOICES, KOKORO_VOICE_IDS, kokoroSpeed, kokoroVoiceFor } = await import('../lib/maestro/voices.js');
+  const us = kokoroVoiceFor({ variant: 'f2', accent: 'us' }, 'Juno Park');
+  assert.ok(KOKORO_VOICES.us.f.includes(us));
+  assert.equal(kokoroVoiceFor({ variant: 'f2', accent: 'us' }, 'Juno Park'), us);
+  assert.ok(KOKORO_VOICES.gb.m.includes(kokoroVoiceFor({ variant: 'm3', accent: 'uk' }, 'Otis')));
+  assert.equal(kokoroVoiceFor({ natural: 'bm_george', variant: 'f1' }, 'X'), 'bm_george');
+  assert.equal(normalizeRig({ voice: { natural: 'not_a_voice' } }).voice.natural, undefined);
+  assert.equal(normalizeRig({ voice: { natural: 'af_bella' } }).voice.natural, 'af_bella');
+  assert.ok(KOKORO_VOICE_IDS.length >= 20);
+  assert.equal(kokoroSpeed({ rate: 165 }), 1);
+  assert.ok(kokoroSpeed({ rate: 400 }) <= 1.25 && kokoroSpeed({ rate: 10 }) >= 0.8);
+});
+
+test('recorded natural voices replace the toon voice in the browser timeline', async () => {
+  const { buildEpisodeTimeline, recordNaturalVoices } = await import('../lib/maestro/zero/browser-render.js');
+  const plan = planProduction({ premise: 'A courier finds a talking cat in a box.', cast: CAST, episodes: 1, episodeSeconds: 30, seed: 'nv' });
+  const asked = [];
+  const voices = await recordNaturalVoices(plan, 1, async (text, opts) => {
+    asked.push(opts.voice);
+    return { samples: new Float32Array(24000).fill(0.3), sampleRate: 24000 };
+  });
+  assert.ok(asked.length > 0 && asked.every((v) => /^[ab][fm]_/.test(v)));
+  const tl = buildEpisodeTimeline(plan, 1, voices);
+  const someLine = Object.keys(voices)[0];
+  assert.ok(Math.abs(voices[someLine].duration - 1) < 0.1);
+  assert.ok(tl.total > 5);
+});
+
+test('Maestro hands a show to the Studio as scenes the Studio can make', async () => {
+  const { bibleCharacter, studioEpisodePlan, studioSeriesPlan, STUDIO_SCENES_MAX } = await import('../lib/maestro/studio-handoff.js');
+  const { normalizeDirectorPlan } = await import('../lib/director/plan-normalize.js');
+  const { normalizeSeriesPlan } = await import('../lib/director/series.js');
+  const plan = planProduction({ premise: 'A courier finds a talking cat in a box.', cast: CAST, episodes: 2, episodeSeconds: 75, seed: 'h' });
+  const series = normalizeSeriesPlan(studioSeriesPlan(plan));
+  assert.equal(series.episodes.length, 2);
+  assert.equal(series.bible.characters.length, plan.cast.length);
+  const card = bibleCharacter(plan.cast[0]);
+  assert.match(card.look, /2D cartoon character/);
+  assert.match(card.look, /skin/);
+  assert.ok(card.outfit.length > 10);
+  for (const n of [1, 2]) {
+    const ep = normalizeDirectorPlan(studioEpisodePlan(plan, n));
+    assert.ok(ep.scenes.length >= 3 && ep.scenes.length <= STUDIO_SCENES_MAX);
+    for (const s of ep.scenes) {
+      assert.ok(s.duration_seconds >= 4 && s.duration_seconds <= 10);
+      assert.ok(s.prompt.length > 20);
+      assert.ok(s.dialogue.length <= 240);
+    }
+    const total = ep.scenes.reduce((a, s) => a + s.duration_seconds, 0);
+    assert.ok(Math.abs(total - plan.episodes[n - 1].estimated_seconds) < 15, `episode ${n} runs ${total} s`);
+    assert.ok(ep.scenes.some((s) => /:/.test(s.dialogue)));
+  }
+});
+
+test('the cast sheet draws every cast member', async () => {
+  const { castSheetSvg } = await import('../lib/maestro/character-package.js');
+  const plan = planProduction({ premise: 'A courier finds a talking cat in a box.', cast: CAST, episodes: 1, episodeSeconds: 30, seed: 's' });
+  const svg = castSheetSvg(plan.cast, { title: 'Test' });
+  for (const c of plan.cast) assert.ok(svg.includes(c.name));
+  assert.ok(!svg.includes('NaN'));
+});
+
+test('animated projects get animation prompts; live-action prompts are unchanged', async () => {
+  const { castStillPrompt, stillPrompt } = await import('../lib/music/likeness.js');
+  const { tierVideoPayload, videoModelForTier } = await import('../lib/generation/video-tiers.js');
+  const { ANIMATED_MOTION_RULE, isAnimated } = await import('../lib/generation/render-style.js');
+  const { HUMAN_MOTION_RULE } = await import('../lib/generation/realism.js');
+  assert.equal(isAnimated({ render_style: 'animated' }), true);
+  assert.equal(isAnimated({}), false);
+  assert.equal(isAnimated(null), false);
+  const live = stillPrompt('A courier in a flat.');
+  assert.match(live, /^Photorealistic cinematic film still/);
+  assert.equal(stillPrompt('A courier in a flat.', { animated: false }), live);
+  const toon = stillPrompt('A courier in a flat.', { animated: true });
+  assert.match(toon, /2D animated series/);
+  assert.doesNotMatch(toon, /Photorealistic|pores|cinema camera/);
+  assert.match(castStillPrompt('Juno waves.'), /^Photorealistic/);
+  assert.match(castStillPrompt('Juno waves.', { animated: true }), /character sheet/);
+  const model = videoModelForTier('standard');
+  const args = { prompt: 'Juno waves.', image: 'https://x/y.jpg', duration: 5, resolution: '720p', aspectRatio: '16:9', episode: true };
+  assert.ok(tierVideoPayload(model, args).prompt.includes(HUMAN_MOTION_RULE));
+  const anim = tierVideoPayload(model, { ...args, animated: true }).prompt;
+  assert.ok(anim.includes(ANIMATED_MOTION_RULE));
+  assert.ok(!anim.includes(HUMAN_MOTION_RULE));
+});

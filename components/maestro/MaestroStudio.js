@@ -16,7 +16,9 @@ import { COURSES, gradeLesson, academyProgress } from '@/lib/maestro/academy';
 import { quoteProduction, checkSpend } from '@/lib/maestro/pricing';
 import { applyDirectorDialogue, maestroDialogueInput, normalizeMaestroDialogue } from '@/lib/maestro/director-dialogue';
 import { maestroConceptText, normalizeMaestroConcept } from '@/lib/maestro/director-concept';
-import { getDirectorPricing, requestMaestroConcept, requestMaestroDialogue, saveBlobToDevice } from '@/lib/cinexvideo-client';
+import { getDirectorPricing, maestroStudio, requestMaestroConcept, requestMaestroDialogue, saveBlobToDevice } from '@/lib/cinexvideo-client';
+import { VIDEO_TIERS } from '@/lib/generation/video-tiers';
+import Link from 'next/link';
 import CharacterStudio from './CharacterStudio';
 
 // Paid cloud dialogue is offered only where the server mode is switched on.
@@ -28,9 +30,9 @@ const TABS = [
   ['showrunner', 'Showrunner'],
   ['characters', 'Character Studio'],
   ['bible', 'Production Bible'],
-  ['toon', 'Toon Studio'],
+  ['toon', 'Storyboard preview'],
   ['academy', 'Academy'],
-  ['zero', 'Download my video'],
+  ['zero', 'Make my episode'],
 ];
 
 const DEFAULT_INPUT = {
@@ -514,6 +516,102 @@ function AcademyPanel({ plan, memory, record }) {
   );
 }
 
+const STUDIO_ON = process.env.NEXT_PUBLIC_CINEX_MAESTRO_STUDIO === 'on';
+
+/**
+ * The finished episode: sends the show to the Studio, where every scene is
+ * made with AI video from the cast sheet. Prices come from the Studio's own
+ * live price rules and are shown before anything is sent; sending is free,
+ * and nothing is made or charged until the creator presses make in the Studio.
+ */
+function StudioHandoff({ plan }) {
+  const [tier, setTier] = useState('standard');
+  const [aspect, setAspect] = useState('16:9');
+  const [estimate, setEstimate] = useState({ step: 'idle' });
+  const [sent, setSent] = useState({ step: 'idle' });
+  const key = `${plan.id}:${tier}`;
+
+  useEffect(() => {
+    if (!STUDIO_ON) return undefined;
+    let live = true;
+    setEstimate({ step: 'loading' });
+    maestroStudio('estimate', { plan, video_tier: tier })
+      .then((r) => live && setEstimate({ step: 'ready', ...r }))
+      .catch((e) => live && setEstimate({ step: 'error', message: e.message || 'Prices are not available right now.' }));
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+
+  if (!STUDIO_ON) {
+    return (
+      <div className="maestro-download">
+        <h2>Make the finished episode</h2>
+        <p className="maestro-muted">Finished episodes are made with AI video in the Studio, from your characters&apos; sheets, with the price shown before anything runs. This opens soon.</p>
+      </div>
+    );
+  }
+
+  const send = async () => {
+    setSent({ step: 'working' });
+    try {
+      const r = await maestroStudio('create', { plan, video_tier: tier, aspect_ratio: aspect });
+      setSent({ step: 'done', ...r });
+    } catch (e) {
+      setSent({ step: 'error', message: e.message || 'Your show could not be sent to the Studio.' });
+    }
+  };
+
+  return (
+    <div className="maestro-download">
+      <h2>Make the finished episode</h2>
+      <p className="maestro-muted">Each scene is made with AI video and drawn from your cast sheet, so the characters look the same in every shot. Sending your show to the Studio is free. You see each price again and confirm it there before anything is made.</p>
+      <div className="maestro-row">
+        <label>
+          Video quality
+          <select value={tier} disabled={sent.step === 'working' || sent.step === 'done'} onChange={(e) => setTier(e.target.value)}>
+            {VIDEO_TIERS.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+          </select>
+        </label>
+        <label>
+          Shape
+          <select value={aspect} disabled={sent.step === 'working' || sent.step === 'done'} onChange={(e) => setAspect(e.target.value)}>
+            <option value="16:9">Wide (16:9)</option>
+            <option value="9:16">Tall (9:16)</option>
+            <option value="1:1">Square (1:1)</option>
+          </select>
+        </label>
+      </div>
+      <p className="maestro-muted">{VIDEO_TIERS.find((t) => t.id === tier)?.blurb}</p>
+      {estimate.step === 'loading' && <p className="maestro-muted">Working out the price…</p>}
+      {estimate.step === 'error' && <p className="maestro-banner">{estimate.message}</p>}
+      {estimate.step === 'ready' && (
+        <table className="maestro-quote">
+          <thead><tr><th>Episode</th><th>Scenes</th><th>Length</th><th>About</th></tr></thead>
+          <tbody>
+            {estimate.episodes.map((e) => (
+              <tr key={e.number}><td>Episode {e.number}</td><td>{e.scenes}</td><td>{e.seconds} s</td><td>{e.credits.toLocaleString()} credits (${e.usd.toFixed(2)})</td></tr>
+            ))}
+            <tr><td><strong>Whole show</strong></td><td /><td /><td><strong>{estimate.total_credits.toLocaleString()} credits (${(estimate.total_credits / 100).toFixed(2)})</strong></td></tr>
+          </tbody>
+        </table>
+      )}
+      {sent.step === 'done' ? (
+        <div className="maestro-banner">
+          <p>Your show is in the Studio as {sent.episodes.length} episode{sent.episodes.length === 1 ? '' : 's'}.{sent.cast_sheet ? ' Your cast sheet is attached, so every picture is drawn from it.' : ''}</p>
+          {sent.episodes.map((e) => (
+            <Link key={e.project_id} className="cinex-route-primary" href={`/studio?project=${encodeURIComponent(e.project_id)}&welcome=1`}>Open episode {e.number} in the Studio</Link>
+          ))}
+        </div>
+      ) : (
+        <button type="button" className="maestro-primary maestro-big" disabled={sent.step === 'working' || estimate.step !== 'ready'} onClick={send}>
+          {sent.step === 'working' ? 'Sending to the Studio…' : 'Send my show to the Studio (free)'}
+        </button>
+      )}
+      {sent.step === 'error' && <p className="maestro-banner">{sent.message}</p>}
+    </div>
+  );
+}
+
 function ZeroPanel({ plan }) {
   const [mode, setMode] = useState('zero');
   const [cloudVoice, setCloudVoice] = useState(false);
@@ -529,24 +627,42 @@ function ZeroPanel({ plan }) {
     const controller = new AbortController();
     abort.current = controller;
     const started = Date.now();
-    setJob({ step: 'working', percent: 0, label: 'Getting ready…' });
+    setJob({ step: 'working', percent: 0, label: 'Getting the voices ready…' });
     try {
-      const { renderEpisodeInBrowser } = await import('@/lib/maestro/zero/browser-render');
+      const { renderEpisodeInBrowser, recordNaturalVoices } = await import('@/lib/maestro/zero/browser-render');
+      let voices = {};
+      let natural = true;
+      try {
+        const { loadNaturalVoices, speakNatural } = await import('@/lib/maestro/zero/natural-voice-browser');
+        const tts = await loadNaturalVoices(({ loaded, total }) => {
+          if (!total) return;
+          setJob({ step: 'working', percent: Math.round((loaded / total) * 100), label: `Downloading the free voices (one time only, ${Math.round(total / 1e6)} MB)…` });
+        });
+        voices = await recordNaturalVoices(plan, episode, (text, opts) => speakNatural(tts, text, opts), {
+          signal: controller.signal,
+          onProgress: ({ done, total }) => setJob({ step: 'working', percent: Math.round((done / total) * 100), label: `Recording the voices… line ${done} of ${total}` }),
+        });
+      } catch (e) {
+        if (e?.name === 'AbortError') throw e;
+        natural = false;
+      }
+      const drawStart = Date.now();
       const result = await renderEpisodeInBrowser(plan, {
         episode,
+        voices,
         signal: controller.signal,
         onProgress: ({ stage, done, total }) => {
           if (stage !== 'frames') return;
           const percent = Math.round((done / Math.max(1, total)) * 100);
-          const elapsed = (Date.now() - started) / 1000;
+          const elapsed = (Date.now() - drawStart) / 1000;
           const left = done > 12 ? Math.max(0, Math.round((elapsed / done) * (total - done))) : null;
-          setJob({ step: 'working', percent, label: left === null ? 'Drawing your episode…' : `Drawing your episode… about ${left < 60 ? `${left} s` : `${Math.ceil(left / 60)} min`} left` });
+          setJob({ step: 'working', percent, label: left === null ? 'Drawing your preview…' : `Drawing your preview… about ${left < 60 ? `${left} s` : `${Math.ceil(left / 60)} min`} left` });
         },
       });
       const ep = plan.episodes.find((e) => e.number === episode);
       const name = `${plan.series.title} - Episode ${episode} - ${ep?.title || ''}`.replace(/[^a-z0-9 \-]+/gi, '').trim();
       saveBlobToDevice(result.blob, `${name}.mp4`);
-      setJob({ step: 'done', seconds: Math.round(result.seconds) });
+      setJob({ step: 'done', seconds: Math.round(result.seconds), natural, took: Math.round((Date.now() - started) / 1000) });
     } catch (e) {
       if (e?.name === 'AbortError') return setJob({ step: 'idle' });
       setJob({ step: 'error', message: e.message || 'The video could not be made.' });
@@ -556,9 +672,11 @@ function ZeroPanel({ plan }) {
 
   return (
     <section className="maestro-panel">
+      <StudioHandoff plan={plan} />
+
       <div className="maestro-download">
-        <h2>Download my video (free)</h2>
-        <p className="maestro-muted">Your episode is made right here on this device. Nothing is uploaded and nothing is charged. Keep this page open while it works.</p>
+        <h2>Free storyboard preview</h2>
+        <p className="maestro-muted">A quick cartoon storyboard of your episode with natural voices, so you can check the story, timing and dialogue before you pay for anything. It is made on this device: nothing is uploaded and nothing is charged.</p>
         <div className="maestro-row">
           <label>
             Episode
@@ -576,11 +694,10 @@ function ZeroPanel({ plan }) {
             <button type="button" onClick={() => abort.current?.abort()}>Cancel</button>
           </div>
         ) : (
-          <button type="button" className="maestro-primary maestro-big" onClick={make}>Download my video</button>
+          <button type="button" className="maestro-big" onClick={make}>Download free preview</button>
         )}
-        {job.step === 'done' && <p className="maestro-banner">Your {job.seconds}-second episode is saved to your device.</p>}
+        {job.step === 'done' && <p className="maestro-banner">Your {job.seconds}-second preview is saved to your device.{job.natural ? '' : ' The natural voices could not load on this device, so cartoon voices were used.'}</p>}
         {job.step === 'error' && <p className="maestro-banner">{job.message}</p>}
-        <p className="maestro-muted">Characters speak in their cartoon voices, with subtitles. Fully spoken voices are coming with cloud voices.</p>
       </div>
 
       <details>

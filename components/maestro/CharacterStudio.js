@@ -43,6 +43,7 @@ import { characterPackage } from '@/lib/maestro/character-package';
 import { normalizeMaestroCharacter } from '@/lib/maestro/director-concept';
 import { lookOptions, nameAllowed } from '@/lib/maestro/uniqueness';
 import { getDirectorPricing, maestroLooks, requestMaestroCharacter } from '@/lib/cinexvideo-client';
+import { KOKORO_VOICE_IDS, kokoroSpeed, kokoroVoiceFor, voiceLabel } from '@/lib/maestro/voices';
 
 const directorEnabled = process.env.NEXT_PUBLIC_CINEX_MAESTRO_DIRECTOR === 'on';
 // The cross-creator registry is on only after its migration is applied.
@@ -212,6 +213,7 @@ export default function CharacterStudio({ input, setInput, plan, makePlan }) {
     const base = planned?.rig || generateRig({ name: entry.name, role: entry.role || 'character', seed: input.seed });
     return normalizeRig(entry.rig ? { ...base, ...entry.rig, name: entry.name, role: entry.role || base.role } : base);
   }, [entry, planned, input.seed]);
+  const [hearing, setHearing] = useState('');
   const asset = useMemo(() => (rig ? createCharacterAsset({ rig }) : null), [rig]);
   const pkg = useMemo(() => (rig && asset ? characterPackage(asset) : null), [rig, asset]);
 
@@ -263,14 +265,31 @@ export default function CharacterStudio({ input, setInput, plan, makePlan }) {
     writeRig({ ...o, goal: rig.goal, flaw: rig.flaw, personality: rig.personality, references: rig.references, wardrobe: rig.wardrobe, voice: rig.voice, acting: rig.acting });
     setOptions([]);
   };
-  const hearVoice = () => {
-    if (typeof window === 'undefined' || !window.speechSynthesis) return setNotice('This browser cannot speak.');
-    const u = new SpeechSynthesisUtterance(`Hi, I'm ${rig.name.split(' ')[0]}. ${rig.goal || 'Let\'s make a show.'}`);
-    u.pitch = 0.6 + (rig.voice.pitch / 99) * 1.2;
-    u.rate = rig.voice.rate / 165;
-    u.lang = BCP47[rig.voice.accent] || 'en-US';
-    window.speechSynthesis.cancel();
-    window.speechSynthesis.speak(u);
+  const hearVoice = async () => {
+    // The free natural voice this character really speaks with.
+    setHearing('Getting the voice ready…');
+    try {
+      const { loadNaturalVoices, speakNatural } = await import('@/lib/maestro/zero/natural-voice-browser');
+      const tts = await loadNaturalVoices(({ loaded, total }) => total && setHearing(`Downloading the free voices (one time only)… ${Math.round((loaded / total) * 100)}%`));
+      setHearing('Speaking…');
+      const { samples, sampleRate } = await speakNatural(tts, `Hi, I'm ${rig.name.split(' ')[0]}. ${rig.goal || 'Let\'s make a show.'}`, { voice: kokoroVoiceFor(rig.voice, rig.name), speed: kokoroSpeed(rig.voice) });
+      const ctx = new AudioContext();
+      const buf = ctx.createBuffer(1, samples.length, sampleRate);
+      buf.copyToChannel(Float32Array.from(samples), 0);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(ctx.destination);
+      src.onended = () => ctx.close();
+      src.start();
+      setHearing('');
+    } catch {
+      setHearing('');
+      if (typeof window === 'undefined' || !window.speechSynthesis) return setNotice('This device could not play the voice.');
+      const u = new SpeechSynthesisUtterance(`Hi, I'm ${rig.name.split(' ')[0]}.`);
+      u.lang = BCP47[rig.voice.accent] || 'en-US';
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(u);
+    }
     return undefined;
   };
   const upload = async (files, kind) => {
@@ -430,11 +449,15 @@ export default function CharacterStudio({ input, setInput, plan, makePlan }) {
             <div className="maestro-row">
               <Select rig={rig} path="voice.accent" label="Accent" options={Object.keys(ACCENTS)} onChange={change} />
               <Select rig={rig} path="voice.delivery" label="Delivery" options={DELIVERIES} onChange={change} />
-              <Select rig={rig} path="voice.variant" label="Voice" options={['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7', 'f1', 'f2', 'f3', 'f4', 'f5']} onChange={change} />
             </div>
-            <Range rig={rig} path="voice.pitch" label="Pitch" min={0} max={99} step={1} onChange={change} />
+            <label>
+              Natural voice
+              <select value={kokoroVoiceFor(rig.voice, rig.name)} onChange={(e) => change('voice.natural', e.target.value)}>
+                {KOKORO_VOICE_IDS.map((id) => <option key={id} value={id}>{voiceLabel(id)}</option>)}
+              </select>
+            </label>
             <Range rig={rig} path="voice.rate" label="Speed (words per minute)" min={110} max={230} step={1} onChange={change} />
-            <button type="button" onClick={hearVoice}>Hear this voice</button>
+            <button type="button" onClick={hearVoice} disabled={Boolean(hearing)}>{hearing || 'Hear this voice'}</button>
           </details>
           <details>
             <summary>Acting profile</summary>
