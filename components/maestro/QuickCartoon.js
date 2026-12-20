@@ -17,7 +17,7 @@ import { planProduction } from '@/lib/maestro/showrunner';
 import { maestroConceptText, normalizeMaestroConcept } from '@/lib/maestro/director-concept';
 import { applyDirectorDialogue, maestroDialogueInput, normalizeMaestroDialogue } from '@/lib/maestro/director-dialogue';
 import { ELEVEN_VOICES, elevenVoiceLabel } from '@/lib/maestro/voices';
-import { getDirectorPricing, maestroStudio, requestMaestroConcept, requestMaestroDialogue } from '@/lib/cinexvideo-client';
+import { getDirectorPricing, maestroDesign, maestroStudio, requestMaestroConcept, requestMaestroDialogue } from '@/lib/cinexvideo-client';
 import { VIDEO_TIERS } from '@/lib/generation/video-tiers';
 
 const STUDIO_ON = process.env.NEXT_PUBLIC_CINEX_MAESTRO_STUDIO === 'on';
@@ -26,7 +26,7 @@ const MAX_CAST = 6;
 const MAX_PICTURES = 3;
 const LENGTHS = [[30, '30 seconds'], [60, '1 minute'], [90, '1.5 minutes']];
 
-const emptyMember = () => ({ name: '', role: '', gender: '', voice: '', pictures: [] });
+const emptyMember = () => ({ name: '', role: '', gender: '', voice: '', looks: '', pictures: [], design: { step: 'idle' } });
 
 /** A picture from the device, shrunk to at most 1024 px (JPEG) so it uploads fast. */
 function shrink(file) {
@@ -88,7 +88,8 @@ export default function QuickCartoon({ memory, onPlan }) {
   const references = () => named.filter((c) => c.pictures.length).map((c) => ({ name: c.name.trim(), rights, images: c.pictures }));
 
   // Prices change with the inputs; show them again before anything runs.
-  useEffect(() => { setPrice({ step: 'idle' }); }, [cast, story, mode, episodes, seconds, tier]);
+  const castKey = cast.map((c) => `${c.name}|${c.role}|${c.gender}|${c.voice}|${c.pictures.length}`).join(';');
+  useEffect(() => { setPrice({ step: 'idle' }); }, [castKey, story, mode, episodes, seconds, tier]);
 
   const update = (i, patch) => setCast((list) => list.map((c, k) => (k === i ? { ...c, ...patch } : c)));
   const addPictures = async (i, files) => {
@@ -99,6 +100,30 @@ export default function QuickCartoon({ memory, onPlan }) {
       try { pics.push(await shrink(f)); } catch { /* skipped */ }
     }
     update(i, { pictures: [...cast[i].pictures, ...pics] });
+  };
+
+  // AI character design: an anime model sheet from the description, or the
+  // creator's first picture redrawn in anime style. Priced first.
+  const designQuote = async (i) => {
+    const c = cast[i];
+    update(i, { design: { step: 'pricing' } });
+    try {
+      const fromPicture = c.pictures[0] || null;
+      const q = await maestroDesign('quote', { reference: fromPicture, rights });
+      update(i, { design: { step: 'confirm', credits: q.credits, fromPicture: Boolean(fromPicture) } });
+    } catch (e) {
+      update(i, { design: { step: 'error', message: e.status === 401 ? 'Sign in to design characters.' : e.message } });
+    }
+  };
+  const designMake = async (i) => {
+    const c = cast[i];
+    update(i, { design: { ...c.design, step: 'working' } });
+    try {
+      const r = await maestroDesign('make', { name: c.name, role: c.role, gender: c.gender, looks: c.looks, reference: c.design.fromPicture ? c.pictures[0] : null, rights, idempotency_key: requestKey() });
+      setCast((list) => list.map((m, k) => (k === i ? { ...m, pictures: [r.image, ...m.pictures.filter((_, j) => !(m.design.fromPicture && j === 0))].slice(0, MAX_PICTURES), design: { step: 'done', credits: r.credits_charged } } : m)));
+    } catch (e) {
+      update(i, { design: { step: 'error', message: e.message || 'The design could not be made.' } });
+    }
   };
 
   const showPrice = async () => {
@@ -220,10 +245,27 @@ export default function QuickCartoon({ memory, onPlan }) {
             )}
             {cast.length > 1 && <button type="button" disabled={busy} onClick={() => setCast((l) => l.filter((_, k) => k !== i))}>Remove character</button>}
           </div>
+          <label>Looks like (optional)<input value={c.looks} maxLength={400} disabled={busy} placeholder="long locs, beard, black hoodie, white cargo pants" onChange={(e) => update(i, { looks: e.target.value })} /></label>
+          <div className="maestro-row">
+            {c.design.step === 'confirm' ? (
+              <>
+                <button type="button" className="maestro-primary" disabled={!c.name.trim() || (c.design.fromPicture && !rights)} onClick={() => designMake(i)}>
+                  {c.design.fromPicture ? 'Redraw my picture in anime style' : 'Design this character'} ({c.design.credits} credit{c.design.credits === 1 ? '' : 's'})
+                </button>
+                <button type="button" onClick={() => update(i, { design: { step: 'idle' } })}>Cancel</button>
+              </>
+            ) : (
+              <button type="button" disabled={busy || !c.name.trim() || ['pricing', 'working'].includes(c.design.step)} onClick={() => designQuote(i)}>
+                {c.design.step === 'working' ? 'Drawing your character… (up to a minute)' : c.design.step === 'pricing' ? 'Getting the price…' : 'AI character design (price shown first)'}
+              </button>
+            )}
+            {c.design.step === 'done' && <span className="maestro-muted">Design added as the first picture{c.design.credits != null ? ` (${c.design.credits} credits)` : ''}.</span>}
+            {c.design.step === 'error' && <span className="maestro-muted">{c.design.message}</span>}
+          </div>
         </div>
       ))}
       {cast.length < MAX_CAST && <button type="button" disabled={busy} onClick={() => setCast((l) => [...l, emptyMember()])}>Add a character</button>}
-      <p className="maestro-muted">Reference pictures can be a photo or a drawing. Your character is drawn in anime style from them, the same in every shot.</p>
+      <p className="maestro-muted">Reference pictures can be a photo, a drawing or an AI character design. Your character is drawn in anime style from them, the same in every shot.</p>
       {hasPictures && (
         <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           <input type="checkbox" checked={rights} disabled={busy} onChange={(e) => setRights(e.target.checked)} />
