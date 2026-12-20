@@ -465,7 +465,7 @@ test('Maestro hands a show to the Studio as scenes the Studio can make', async (
   assert.equal(series.episodes.length, 2);
   assert.equal(series.bible.characters.length, plan.cast.length);
   const card = bibleCharacter(plan.cast[0]);
-  assert.match(card.look, /2D cartoon character/);
+  assert.match(card.look, /original anime character/);
   assert.match(card.look, /skin/);
   assert.ok(card.outfit.length > 10);
   for (const n of [1, 2]) {
@@ -502,10 +502,10 @@ test('animated projects get animation prompts; live-action prompts are unchanged
   assert.match(live, /^Photorealistic cinematic film still/);
   assert.equal(stillPrompt('A courier in a flat.', { animated: false }), live);
   const toon = stillPrompt('A courier in a flat.', { animated: true });
-  assert.match(toon, /2D animated series/);
+  assert.match(toon, /Japanese anime series/);
   assert.doesNotMatch(toon, /Photorealistic|pores|cinema camera/);
   assert.match(castStillPrompt('Juno waves.'), /^Photorealistic/);
-  assert.match(castStillPrompt('Juno waves.', { animated: true }), /character sheet/);
+  assert.match(castStillPrompt('Juno waves.', { animated: true }), /character design/);
   const model = videoModelForTier('standard');
   const args = { prompt: 'Juno waves.', image: 'https://x/y.jpg', duration: 5, resolution: '720p', aspectRatio: '16:9', episode: true };
   assert.ok(tierVideoPayload(model, args).prompt.includes(HUMAN_MOTION_RULE));

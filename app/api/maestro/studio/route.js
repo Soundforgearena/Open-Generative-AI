@@ -63,7 +63,8 @@ function readPlan(body) {
   return { ...plan, episodes: plan.episodes.slice(0, MAX_EPISODES), cast: plan.cast.slice(0, 6) };
 }
 
-/** Renders the cast sheet and stores it; returns its media reference or null. */
+/** Renders the cast sheet and stores it; returns its media reference or null. Unused while the look is anime. */
+// eslint-disable-next-line no-unused-vars
 async function storeCastSheet(plan, userId, seriesId) {
   if (!storageOn()) return null;
   try {
@@ -124,7 +125,10 @@ export async function POST(request) {
       const build = async (recorded) => {
         const created = await createSeries(db, user.id, studioSeriesPlan(plan), settings);
         if (created.error) return { ok: false, status: 400, body: { error: created.error } };
-        const sheet = await storeCastSheet(plan, user.id, created.series_id);
+        // The code-drawn cast sheet is not used as the picture reference: it
+        // would pull the anime look back to flat toon art. Each character's
+        // first approved still becomes the reference instead (resolveCastReference).
+        const sheet = null;
         const results = [];
         for (const row of created.episodes) {
           const ep = episodes.find((e) => e.number === row.number);

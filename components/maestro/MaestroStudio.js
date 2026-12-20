@@ -568,7 +568,7 @@ function StudioHandoff({ plan }) {
   return (
     <div className="maestro-download">
       <h2>Make the finished episode</h2>
-      <p className="maestro-muted">Each scene is made with AI video and drawn from your cast sheet, so the characters look the same in every shot.{FINAL_VOICES_ON ? ' Your characters\u2019 voices are recorded first, and every speaking shot is lip-synced to them.' : ''}</p>
+      <p className="maestro-muted">Each scene is made as anime-style AI video, and every character keeps the same design in every shot.{FINAL_VOICES_ON ? ' Your characters\u2019 voices are recorded first, and every speaking shot is lip-synced to them.' : ''}</p>
       <div className="maestro-row">
         <label>
           Video quality
