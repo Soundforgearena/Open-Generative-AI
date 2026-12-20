@@ -508,16 +508,6 @@ function StudioWorkspace() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadState]);
 
-  // Opened from Maestro's "Make my cartoon": show "Make my episode" with its
-  // price straight away (one tap confirms; nothing runs without it).
-  const autoMake = useRef(false);
-  useEffect(() => {
-    if (loadState !== 'ready' || autoMake.current || search.get('make') !== '1' || !scene || !videoOption) return;
-    autoMake.current = true;
-    openGenerate();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loadState, scene, videoOption]);
-
   useEffect(() => {
     if (genState !== 'running') return undefined;
     const t = window.setInterval(() => setNow(Date.now()), 1000);
@@ -565,6 +555,18 @@ function StudioWorkspace() {
   const audioAsset = assets.find((a) => a.kind === 'audio' && a.preview_url);
   // Maestro animated episodes: speaking scenes are lip-synced to their recorded voices.
   const voicedShow = Boolean(vi.render_style === 'animated' && vi.dialogue_track);
+
+  // Declared after `scene` and `videoOption` (reading them earlier threw on
+  // every render). Opened from Maestro's "Make my cartoon": show "Make my episode" with its
+  // price straight away (one tap confirms; nothing runs without it).
+  const autoMake = useRef(false);
+  useEffect(() => {
+    if (loadState !== 'ready' || autoMake.current || search.get('make') !== '1' || !scene || !videoOption) return;
+    autoMake.current = true;
+    openGenerate();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadState, scene, videoOption]);
+
   const imageAssets = assets.filter((a) => a.kind !== 'audio');
   const styleThumb = imageAssets.find((a) => a.preview_url && a.kind !== 'character')?.preview_url || scenes.find((s) => s.thumbnail_url)?.thumbnail_url || '';
   const continuity = continuityBetween(scene, scenes[index + 1]);
