@@ -72,3 +72,36 @@ test('freestyle styles dance as a cypher; routines dance in unison', async () =>
   const fallback = await danceStyleFor({ project: { id: 'p' }, song: { id: 's' }, bpm: 124, read: async () => null });
   assert.equal(fallback.style, 'house');
 });
+
+test('dance shots ask for human bodies: weight, real speed, full frame, few moves', async () => {
+  const { DANCE_BODY_RULE } = await import('../lib/music/beat-dance.js');
+  const { normalizeDanceStyle } = await import('../lib/music/dance-style.js');
+  assert.match(DANCE_BODY_RULE, /Weight shifts from foot to foot/);
+  assert.match(DANCE_BODY_RULE, /never sped up/);
+  assert.match(DANCE_BODY_RULE, /head to feet, feet visible/);
+  const st = normalizeDanceStyle({ style: 'locking', moves: ['The Lock', 'Points', 'Wrist rolls'] });
+  const short = beatDancePrompt({ scenePrompt: 'crew under the bridge', bpm: 110, style: st, seconds: 5 });
+  assert.ok(short.includes(DANCE_BODY_RULE));
+  assert.match(short, /The Lock: .*Points: /);
+  assert.doesNotMatch(short, /Wrist rolls:/, 'a 5 s shot holds two moves');
+  assert.match(beatDancePrompt({ style: st, seconds: 10 }), /Wrist rolls:/);
+  // A long scene never pushes the realism and safety lines out.
+  const long = beatDancePrompt({ scenePrompt: 'x '.repeat(4000), bpm: 110, style: st, seconds: 8 });
+  assert.ok(long.length <= 3900);
+  assert.match(long, /no gore\.$/);
+});
+
+test('dance takes get dance checks, and a dance remake keeps dancing', async () => {
+  const { DANCE_QUALITY_BRIEF, DANCE_REMAKE_FIX, isDanceInput, remakeInput, checkTakeQuality } = await import('../lib/generation/take-quality.js');
+  const dance = { prompt: 'p'.repeat(3500), images_list: ['i'], audio_files: ['a'] };
+  assert.ok(isDanceInput(dance));
+  assert.ok(!isDanceInput({ prompt: 'x', image_url: 'i' }));
+  const re = remakeInput(dance);
+  assert.ok(re.prompt.startsWith(DANCE_REMAKE_FIX));
+  assert.ok(re.prompt.length > 3500, 'dance prompt is not cut to 2000');
+  assert.doesNotMatch(re.prompt, /hands simple and still/);
+  let sent = '';
+  await checkTakeQuality({ imageUrls: ['u'], dance: true }, { apiKey: 'k', fetchImpl: async (_u, opts) => { sent = opts.body; return { ok: false, status: 500 }; } });
+  assert.ok(sent.includes(DANCE_QUALITY_BRIEF.slice(0, 60)));
+  assert.match(DANCE_QUALITY_BRIEF, /feet clearly floating/);
+});

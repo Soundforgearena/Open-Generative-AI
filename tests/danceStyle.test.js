@@ -72,7 +72,7 @@ test('one style per song, saved on the project so every dance shot agrees', asyn
 test('the generate route reads the style only for beat dance shots', async () => {
   const gen = await readFile(new URL('../app/api/generate/route.js', import.meta.url), 'utf8');
   assert.match(gen, /danceStyle = await danceStyleFor\(\{/);
-  assert.match(gen, /beatDancePrompt\(\{ scenePrompt: [^\n]*style: danceStyle \}\)/);
+  assert.match(gen, /beatDancePrompt\(\{ scenePrompt: [^\n]*style: danceStyle, seconds: beat\.seconds \}\)/);
 });
 
 test('cool moves, but human ones; the Director plans spectacular music videos', async () => {
@@ -81,7 +81,7 @@ test('cool moves, but human ones; the Director plans spectacular music videos', 
   assert.doesNotMatch(b, /showstoppers|say "yo!"/);
   assert.match(b, /real weight and balance: no floating/);
   const p = beatDancePrompt({ scenePrompt: 'x'.repeat(5000), bpm: 112, style: AMAPIANO });
-  assert.match(p, /Moves are human and physically real/);
+  assert.match(p, /Real human dancing: every move starts from the floor/);
   assert.ok(p.length <= 3900);
   const route = await readFile(new URL('../app/api/director/route.js', import.meta.url), 'utf8');
   assert.match(route, /performance shots are the spine/);
