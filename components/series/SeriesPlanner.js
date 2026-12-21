@@ -163,7 +163,7 @@ export default function SeriesPlanner({ startFromProject = null }) {
   function episodeBrief(episode) {
     const style = selected?.style || {};
     const seconds = Number(style.duration) || 60;
-    const own = String(ownText[episode.project_id] || '').trim();
+    const own = String(ownText[episode.project_id] ?? episode.bridge_screenplay ?? '').trim();
     return [
       `Plan episode ${episode.number} of the series, about ${seconds} seconds, shot by shot${style.style ? `, in a ${style.style} style` : ''}.`,
       `Frame everything for ${style.aspect_ratio || '9:16'}. Scene durations should add up to about ${seconds} seconds.`,
@@ -172,6 +172,11 @@ export default function SeriesPlanner({ startFromProject = null }) {
   }
 
   async function planEpisode(episode) {
+    if (String(ownText[episode.project_id] ?? episode.bridge_screenplay ?? '').length > 4500) {
+      setMessage('This screenplay exceeds the current Director input limit. Select a segment of up to 4,500 characters for this episode; the original import remains saved.');
+      setConfirm(null);
+      return;
+    }
     setBusy(episode.project_id);
     setMessage('');
     try {
@@ -346,9 +351,10 @@ export default function SeriesPlanner({ startFromProject = null }) {
                   <>
                     <label>
                       Write this episode yourself <span className="cinex-form-optional">Optional</span>
+                      {episode.bridge_screenplay && <details><summary>Original imported screenplay</summary><pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{episode.bridge_screenplay}</pre>{episode.bridge_segments?.length ? <><p>Worker prepared {episode.bridge_segments.length} lossless script segments.</p><div>{episode.bridge_segments.map(segment=><button key={segment.number} type="button" className="cinex-route-secondary-link" onClick={()=>setOwnText({...ownText,[episode.project_id]:segment.text})}>Use segment {segment.number}</button>)}</div></> : <p>Long-script preparation is queued. Refresh the series after the worker finishes.</p>}<p>The draft below is editable. The current Director accepts up to 4,500 characters for an episode plan; use a shorter segment for longer scripts. Planning uses purchased credits.</p></details>}
                       <textarea
                         rows={3}
-                        value={ownText[episode.project_id] || ''}
+                        value={ownText[episode.project_id] ?? episode.bridge_screenplay ?? ''}
                         onChange={(e) => setOwnText({ ...ownText, [episode.project_id]: e.target.value })}
                         placeholder="What happens, or lines you want said. The Director keeps your ideas and ties them to the story so far, with the same characters."
                       />
@@ -360,7 +366,7 @@ export default function SeriesPlanner({ startFromProject = null }) {
                     {confirm?.kind === 'episode' && confirm.id === episode.project_id && (
                       <PriceConfirm
                         title={`Plan episode ${episode.number}?`}
-                        body={`The Director reads the series so far and plans this episode's scenes: it picks up from the last cliffhanger, moves the storylines on, and writes every character with the same look, outfit and voice${String(ownText[episode.project_id] || '').trim() ? ', keeping what you wrote' : ''}.`}
+                        body={`The Director reads the series so far and plans this episode's scenes: it picks up from the last cliffhanger, moves the storylines on, and writes every character with the same look, outfit and voice${String(ownText[episode.project_id] ?? episode.bridge_screenplay ?? '').trim() ? ', keeping what you wrote' : ''}.`}
                         price={pricing?.series_episode}
                         paidAvailable={paidAvailable}
                         atCost={atCost}
@@ -392,3 +398,4 @@ export default function SeriesPlanner({ startFromProject = null }) {
     </div>
   );
 }
+

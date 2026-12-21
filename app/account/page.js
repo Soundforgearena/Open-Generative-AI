@@ -54,6 +54,7 @@ export default function AccountPage() {
               Add credits
             </button>
             <Link href="/dashboard" className="cinex-route-secondary-link">Back to dashboard</Link>
+            <Link href="/account/bridge" className="cinex-route-secondary-link">Connected assistants · CinexBridge</Link>
           </div>
           {sub && (
             <div className="cinex-account-plan">
@@ -81,3 +82,4 @@ export default function AccountPage() {
     </CinexRoutePage>
   );
 }
+

@@ -1,0 +1,7 @@
+{
+ "$schema":"https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+ "name":"cinexbridge","version":"0.1.0",
+ "description":"Send selected original cinematic stories, scripts and image references to your CinexVideo production account.",
+ "homepage":"https://cinexvideo.app",
+ "extensions":{"com.openai":{"interface":{"displayName":"CinexVideo","shortDescription":"Bring your stories into Maestro.","longDescription":"Import characters, episode outlines, screenplays and authorized reference images into native CinexVideo drafts. Paid creative work remains in Maestro.","category":"Productivity","capabilities":["Read","Write"],"websiteURL":"https://cinexvideo.app"}}}
+}

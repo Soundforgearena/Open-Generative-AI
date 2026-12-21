@@ -1,0 +1,4 @@
+{
+ "$schema":"https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+ "mcpServers":{"cinexvideo":{"type":"streamable-http","url":"https://cinexvideo.app/mcp","extensions":{"com.openai":{"auth":{"type":"oauth","authorizationUrl":"https://cinexvideo.app/account/bridge/authorize","tokenUrl":"https://cinexvideo.app/api/cinexbridge/token","registrationUrl":"https://cinexvideo.app/api/cinexbridge/register","client":{"mode":"dcr"},"baseScopes":["cinexbridge"]}}}}}
+}
