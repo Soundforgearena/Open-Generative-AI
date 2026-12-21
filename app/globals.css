@@ -3683,3 +3683,24 @@ textarea { resize: vertical; overflow-wrap: anywhere; -webkit-overflow-scrolling
 .cinex-create-strip { display: flex; gap: 0.4rem; list-style: none; padding: 0; margin: 0 0 12px; }
 .cinex-create-strip li { flex: 1; display: flex; align-items: center; justify-content: center; gap: 0.35rem; padding: 0.45rem 0.3rem; border-radius: 999px; background: rgba(255,255,255,0.06); font-size: 0.8rem; font-weight: 600; text-align: center; }
 .cinex-create-strip li span { display: inline-grid; place-items: center; width: 1.4rem; height: 1.4rem; flex: 0 0 auto; border-radius: 50%; background: #f3a712; color: #1d1a2b; font-size: 0.78rem; font-weight: 800; }
+
+/* Legibility pass (2026-12-21): calmer background behind text, compact
+   headings, brighter body text and readable placeholders on every page. */
+.cinex-route-page .cinex-vignette { background: linear-gradient(180deg, rgba(4, 7, 12, 0.84) 0%, rgba(4, 7, 12, 0.93) 40%, rgba(4, 7, 12, 0.97) 100%); }
+.cinex-route-page .cinex-route-home { display: none; }
+.cinex-route-content { padding-top: clamp(12px, 4vw, 40px) !important; }
+.cinex-route-content h1 { font-size: clamp(1.7rem, 6.5vw, 3.2rem) !important; line-height: 1.04 !important; text-shadow: 0 2px 18px rgba(0, 0, 0, 0.6); }
+.cinex-route-eyebrow { margin-bottom: 8px !important; font-size: 0.9rem !important; }
+.cinex-route-description { margin-top: 12px !important; color: #eee8dc !important; font-size: 1rem !important; line-height: 1.55 !important; text-shadow: 0 1px 10px rgba(0, 0, 0, 0.7); }
+.cinex-route-content input::placeholder, .cinex-route-content textarea::placeholder { color: rgba(247, 243, 235, 0.55); opacity: 1; }
+.cinex-route-content input, .cinex-route-content textarea, .cinex-route-content select { color: var(--cinex-text); }
+.cinex-route-content label { color: #f1ece2; }
+.cinex-route-content small, .cinex-route-content .cinex-form-optional { color: #d9d2c5; }
+.cinex-action-text small, .cinex-make-text small { color: #e2dccf !important; opacity: 1 !important; }
+@media (max-width: 640px) {
+  .cinex-route-content { width: calc(100% - 28px) !important; }
+  .cinex-route-content p, .cinex-route-content li { font-size: max(15px, 1em); }
+}
+textarea, input, select, button { font-family: inherit; }
+.cinex-create-tabs button, .cinex-create-tabs a { font-size: 1rem !important; min-height: 48px; }
+.cinex-template-card span, .cinex-template-card p { font-size: max(14px, 1em); color: #e2dccf; }
