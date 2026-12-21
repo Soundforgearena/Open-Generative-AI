@@ -6,6 +6,8 @@ import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase-browser';
 import { getAccount } from '@/lib/cinexvideo-client';
 
+const MAESTRO_ON = process.env.NEXT_PUBLIC_CINEX_MAESTRO === 'on';
+
 export default function CinexNavigation({ showFeatures = false }) {
   const router = useRouter();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
@@ -122,16 +124,24 @@ export default function CinexNavigation({ showFeatures = false }) {
         className={`cinex-nav${isMenuOpen ? ' is-open' : ''}`}
         aria-label="Primary navigation"
       >
-        <Link href="/create" onClick={closeMenu}>Create</Link>
-        <Link href="/music-video" onClick={closeMenu}>Music Video</Link>
+        <span className="cinex-nav-group" aria-hidden="true">Make</span>
+        <Link href="/create" onClick={closeMenu}>Make a video</Link>
+        <Link href="/music-video" onClick={closeMenu}>Make a music video</Link>
+        {MAESTRO_ON && <Link href="/maestro" onClick={closeMenu}>Make an anime cartoon</Link>}
+        {authReady && user && (
+          <>
+            <span className="cinex-nav-group" aria-hidden="true">My work</span>
+            <Link href="/dashboard" onClick={closeMenu}>My projects</Link>
+            <Link href="/studio" onClick={closeMenu}>Studio</Link>
+          </>
+        )}
+        <span className="cinex-nav-group" aria-hidden="true">More</span>
         <Link href="/pricing" onClick={closeMenu}>Pricing</Link>
         <Link href="/premieres" onClick={closeMenu} className="cinex-nav-soon">Premieres <span>Soon</span></Link>
         {showFeatures && <a href="#features" onClick={closeMenu}>Features</a>}
         {authReady && user ? (
           <>
-            <Link href="/studio" onClick={closeMenu}>Studio</Link>
-            <Link href="/dashboard" onClick={closeMenu}>Dashboard</Link>
-            <Link href="/account" onClick={closeMenu}>Account</Link>
+            <Link href="/account" onClick={closeMenu}>Account and credits</Link>
             {isPartner && <Link href="/payouts" onClick={closeMenu}>Payouts</Link>}
             {isAdmin && <Link href="/admin" className="cinex-nav-admin" onClick={closeMenu}>Admin</Link>}
             <button type="button" className="cinex-nav-action" onClick={handleSignOut}>Sign out</button>

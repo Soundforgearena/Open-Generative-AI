@@ -23,12 +23,16 @@ export default function CreatePage() {
 
   return (
     <CinexRoutePage
-      eyebrow="CineXVideo production desk"
-      title="Start a video"
-      description="Tell us your idea in a sentence or two. The AI Director turns it into scenes, and the Studio turns each scene into video."
+      eyebrow="Make a video"
+      title="What's your video about?"
+      description="Type your idea or paste your script. The AI Director plans the scenes, then the Studio makes them. You see the price first."
     >
       {demoModeEnabled && <p className="cinex-demo-indicator">Demo mode — local data only</p>}
-      <p className="cinex-create-steps">Three steps: tell us your idea, the AI Director plans your scenes, then you make each scene in the Studio. You always see the price before anything is charged.</p>
+      <ol className="qc-steps cinex-create-strip" aria-label="Three steps">
+        <li><span>1</span>Your idea</li>
+        <li><span>2</span>AI plans scenes</li>
+        <li><span>3</span>Make it</li>
+      </ol>
       <div className="cinex-create-tabs" role="tablist" aria-label="What are you starting from?">
         {[
           ['idea', 'I have an idea'],

@@ -69,3 +69,53 @@
 .cs-profiles { display: grid; gap: 0.75rem; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); }
 .cs-profiles h4 { margin: 0 0 0.2rem; }
 .maestro-panel textarea, .maestro-panel input:not([type]), .maestro-panel input[type='text'] { width: 100%; padding: 0.5rem; border-radius: 0.5rem; border: 1px solid rgba(255, 255, 255, 0.2); background: rgba(0, 0, 0, 0.3); color: inherit; font-size: 16px; }
+
+/* Make my cartoon: three steps, visible at a glance */
+.cinex-route-content:has(.maestro) h1 { font-size: clamp(1.6rem, 6vw, 2.6rem); margin: 0.2rem 0; }
+.cinex-route-content:has(.maestro) .cinex-route-description { margin: 0 0 0.5rem; }
+.qc { display: grid; gap: 0.9rem; padding-bottom: 6.5rem; }
+.qc-steps { display: flex; gap: 0.4rem; list-style: none; padding: 0; margin: 0; }
+.qc-steps li { flex: 1; display: flex; align-items: center; justify-content: center; gap: 0.35rem; padding: 0.45rem 0.3rem; border-radius: 999px; background: rgba(255,255,255,0.06); font-size: 0.85rem; font-weight: 600; }
+.qc-steps li span, .qc-num { display: inline-grid; place-items: center; width: 1.45rem; height: 1.45rem; border-radius: 50%; background: #f3a712; color: #1d1a2b; font-size: 0.8rem; font-weight: 800; flex: 0 0 auto; }
+.qc-steps li.is-done span { background: #44bba4; }
+.qc-card { background: rgba(10, 8, 20, 0.72); border: 1px solid rgba(255,255,255,0.12); border-radius: 1rem; padding: 0.9rem; display: grid; gap: 0.7rem; backdrop-filter: blur(6px); }
+.qc-card h2 { display: flex; align-items: center; gap: 0.5rem; margin: 0; font-size: 1.15rem; }
+.qc-person { display: flex; gap: 0.7rem; align-items: flex-start; }
+.qc-avatar { width: 3.4rem; height: 3.4rem; border-radius: 0.8rem; overflow: hidden; background: rgba(243,167,18,0.18); display: grid; place-items: center; font-size: 1.4rem; font-weight: 800; flex: 0 0 auto; }
+.qc-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.qc-person-body { flex: 1; display: grid; gap: 0.45rem; min-width: 0; }
+.qc-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 0.45rem; }
+.qc input:not([type]), .qc textarea, .qc select { width: 100%; padding: 0.55rem 0.65rem; border-radius: 0.6rem; border: 1px solid rgba(255,255,255,0.2); background: rgba(0,0,0,0.35); color: inherit; font-size: 16px; }
+.qc label { display: grid; gap: 0.25rem; font-size: 0.85rem; }
+.qc-actions { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.qc .qc-chip { display: inline-flex; align-items: center; width: auto; padding: 0.35rem 0.7rem; border-radius: 999px; border: 1px solid rgba(255,255,255,0.22); background: rgba(255,255,255,0.07); color: inherit; font-size: 0.85rem; cursor: pointer; }
+.qc select.qc-chip { max-width: 13rem; }
+.qc .qc-chip.is-gold { background: #f3a712; color: #1d1a2b; border-color: #f3a712; font-weight: 700; }
+.qc-thumbs { display: flex; gap: 0.35rem; }
+.qc-thumb { position: relative; width: 2.6rem; height: 2.6rem; padding: 0; border: 0; border-radius: 0.5rem; overflow: hidden; background: none; }
+.qc-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.qc-thumb span { position: absolute; top: 0; right: 0; background: rgba(0,0,0,0.7); font-size: 0.7rem; padding: 0 0.25rem; }
+.qc-add { justify-self: start; background: none; border: 1px dashed rgba(255,255,255,0.3); color: inherit; border-radius: 0.6rem; padding: 0.45rem 0.8rem; cursor: pointer; }
+.qc-check { display: flex !important; gap: 0.5rem; align-items: flex-start; font-size: 0.85rem; }
+.qc-note { margin: 0; font-size: 0.85rem; opacity: 0.8; }
+.qc-toggle { display: grid; grid-template-columns: 1fr 1fr; gap: 0.35rem; background: rgba(255,255,255,0.06); padding: 0.25rem; border-radius: 0.8rem; }
+.qc-toggle button { border: 0; border-radius: 0.6rem; padding: 0.55rem; background: none; color: inherit; font-weight: 600; cursor: pointer; }
+.qc-toggle button.is-on { background: #f3a712; color: #1d1a2b; }
+.qc-options summary { cursor: pointer; font-size: 0.88rem; opacity: 0.85; }
+.qc-options summary span { color: #f3a712; margin-left: 0.4rem; }
+.qc-options .qc-fields { margin-top: 0.5rem; }
+.qc-status { margin: 0; padding: 0.7rem 0.9rem; border-radius: 0.8rem; background: rgba(243,167,18,0.15); border: 1px solid rgba(243,167,18,0.4); }
+.qc-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; align-items: center; gap: 0.8rem; padding: 0.75rem max(1rem, env(safe-area-inset-left)) calc(0.75rem + env(safe-area-inset-bottom)); background: rgba(12, 10, 22, 0.94); border-top: 1px solid rgba(243,167,18,0.45); backdrop-filter: blur(8px); }
+.qc-bar-text { flex: 1; display: grid; min-width: 0; }
+.qc-bar-text strong { display: flex; align-items: center; gap: 0.4rem; font-size: 1rem; }
+.qc-bar-text span { font-size: 0.8rem; opacity: 0.8; }
+.qc .qc-go { flex: 0 0 auto; padding: 0.8rem 1.2rem; border-radius: 0.8rem; border: 0; background: #f3a712; color: #1d1a2b; font-weight: 800; font-size: 1rem; cursor: pointer; }
+.qc .qc-go:disabled { opacity: 0.45; cursor: not-allowed; }
+.maestro-advanced summary { cursor: pointer; opacity: 0.75; font-size: 0.9rem; }
+.maestro-advanced .maestro-tabs { margin-top: 0.6rem; }
+.cinex-route-page:has(.maestro) .cinex-route-home { display: none; }
+.cinex-route-content:has(.maestro) { padding-top: 8px !important; min-height: auto; }
+.cinex-route-content:has(.maestro) .cinex-route-eyebrow { display: none; }
+.cinex-route-content:has(.maestro) h1 { font-size: clamp(1.4rem, 5.5vw, 2.4rem) !important; line-height: 1.05; }
+.cinex-route-content:has(.maestro) .cinex-route-description { font-size: 0.95rem; line-height: 1.35; }
+.cinex-route-content:has(.maestro) .cinex-route-back { display: none; }

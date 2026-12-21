@@ -21,6 +21,7 @@ import { VIDEO_TIERS } from '@/lib/generation/video-tiers';
 import Link from 'next/link';
 import CharacterStudio from './CharacterStudio';
 import QuickCartoon from './QuickCartoon';
+import AskAiDirectorButton from '@/components/AskAiDirectorButton';
 
 // Paid cloud dialogue is offered only where the server mode is switched on.
 const directorDialogueEnabled = process.env.NEXT_PUBLIC_CINEX_MAESTRO_DIRECTOR === 'on';
@@ -113,18 +114,22 @@ export default function MaestroStudio() {
     makePlan(input, next);
   };
 
+  const advancedTabs = TABS.filter(([id]) => id !== 'quick');
   return (
     <div className="maestro">
-      <nav className="maestro-tabs" aria-label="Maestro sections">
-        {TABS.map(([id, label]) => (
-          <button key={id} type="button" className={tab === id ? 'is-active' : ''} onClick={() => setTab(id)}>
-            {label}
-          </button>
-        ))}
-      </nav>
-      <p className="maestro-level">
-        {levelFor(memory.xp).title} · {memory.xp} XP · Academy {academyProgress(memory).percent}%
-      </p>
+      {tab !== 'quick' && (
+        <p className="maestro-row">
+          <button type="button" className="maestro-primary" onClick={() => setTab('quick')}>← Back to Make my cartoon</button>
+          <span className="maestro-level">{levelFor(memory.xp).title} · {memory.xp} XP · Academy {academyProgress(memory).percent}%</span>
+        </p>
+      )}
+      {tab !== 'quick' && (
+        <nav className="maestro-tabs" aria-label="Advanced tools">
+          {advancedTabs.map(([id, label]) => (
+            <button key={id} type="button" className={tab === id ? 'is-active' : ''} onClick={() => setTab(id)}>{label}</button>
+          ))}
+        </nav>
+      )}
       {tab === 'quick' && <QuickCartoon memory={memory} onPlan={(p, inp) => { setPlan(p); setInput((cur) => ({ ...cur, ...inp })); }} />}
       {tab === 'showrunner' && <ShowrunnerPanel input={input} setInput={setInput} plan={plan} setPlan={setPlan} makePlan={makePlan} feedback={feedback} record={record} />}
       {tab === 'characters' && <CharacterStudio input={input} setInput={setInput} plan={plan} makePlan={makePlan} />}
@@ -132,6 +137,16 @@ export default function MaestroStudio() {
       {tab === 'toon' && plan && <ToonPanel plan={plan} />}
       {tab === 'academy' && plan && <AcademyPanel plan={plan} memory={memory} record={record} />}
       {tab === 'zero' && plan && <ZeroPanel plan={plan} />}
+      {tab === 'quick' && (
+        <details className="maestro-advanced">
+          <summary>Advanced tools for showrunners</summary>
+          <nav className="maestro-tabs" aria-label="Advanced tools">
+            {advancedTabs.map(([id, label]) => (
+              <button key={id} type="button" onClick={() => setTab(id)}>{label}</button>
+            ))}
+          </nav>
+        </details>
+      )}
     </div>
   );
 }
@@ -154,6 +169,7 @@ function ShowrunnerPanel({ input, setInput, plan, setPlan, makePlan, feedback, r
           Premise
           <textarea rows={3} value={input.premise} maxLength={600} onChange={(e) => setInput((s) => ({ ...s, premise: e.target.value }))} />
         </label>
+        <AskAiDirectorButton fieldType="idea" label="Premise" value={input.premise} context={{ sourceType: 'maestro', style: 'Japanese TV anime' }} onApply={(t) => setInput((s) => ({ ...s, premise: t.slice(0, 600) }))} />
         <div className="maestro-row">
           <label>
             Genre
@@ -274,6 +290,7 @@ function DirectorConcept({ input, setInput, makePlan }) {
         Your idea, in your own words
         <textarea rows={2} maxLength={1500} value={idea} placeholder="Two rival food-truck owners have to team up when a storm traps them at a night market" onChange={(e) => setIdea(e.target.value)} />
       </label>
+      <AskAiDirectorButton fieldType="idea" label="Your idea" value={idea} context={{ sourceType: 'maestro', style: 'Japanese TV anime' }} onApply={(t) => setIdea(t.slice(0, 1500))} />
       {state.step === 'confirm' ? (
         <div className="maestro-row">
           <button type="button" className="maestro-primary" onClick={run}>Fill it in (up to {state.price.max_credits} credits, usually {state.price.typical_credits})</button>

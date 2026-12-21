@@ -44,6 +44,7 @@ import { normalizeMaestroCharacter } from '@/lib/maestro/director-concept';
 import { lookOptions, nameAllowed } from '@/lib/maestro/uniqueness';
 import { getDirectorPricing, maestroLooks, requestMaestroCharacter } from '@/lib/cinexvideo-client';
 import { ELEVEN_VOICES, elevenVoiceFor, elevenVoiceLabel } from '@/lib/maestro/voices';
+import AskAiDirectorButton from '@/components/AskAiDirectorButton';
 
 const directorEnabled = process.env.NEXT_PUBLIC_CINEX_MAESTRO_DIRECTOR === 'on';
 // The cross-creator registry is on only after its migration is applied.
@@ -547,6 +548,7 @@ function AiCharacter({ rig, onRig, setNotice }) {
         Or describe them and let the AI Director design the look
         <textarea rows={2} maxLength={1200} value={text} placeholder="A tired night-shift nurse in her fifties, warm but blunt, always in teal scrubs and red sneakers" onChange={(e) => setText(e.target.value)} />
       </label>
+      <AskAiDirectorButton fieldType="idea" label="Character description" value={text} context={{ sourceType: 'maestro-character', style: 'Japanese TV anime' }} onApply={(t) => setText(t.slice(0, 1200))} />
       {state.step === 'confirm' ? (
         <div className="maestro-row">
           <button type="button" className="maestro-primary" onClick={run}>Design it (up to {state.price.max_credits} credits, usually {state.price.typical_credits})</button>

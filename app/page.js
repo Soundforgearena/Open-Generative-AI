@@ -3,25 +3,13 @@
 import Link from 'next/link';
 import CinexNavigation from '@/components/CinexNavigation';
 
-const workflowOptions = [
-  {
-    title: 'Start with a Story',
-    description: 'Turn your ideas into a cinematic video',
-    icon: '✎',
-    href: '/create/story',
-  },
-  {
-    title: 'Use My Script',
-    description: 'Bring your script to life',
-    icon: '▤',
-    href: '/create/script',
-  },
-  {
-    title: 'Explore Templates',
-    description: 'Discover cinematic templates',
-    icon: '⌕',
-    href: '/templates',
-  },
+const MAESTRO_ON = process.env.NEXT_PUBLIC_CINEX_MAESTRO === 'on';
+
+// The three things a creator can make, shown on the first screen.
+const makeOptions = [
+  { title: 'A video', description: 'From your idea or script. Short films, stories, series.', icon: '🎬', href: '/create' },
+  { title: 'A music video', description: 'Upload your song. Lip sync, dance and story shots.', icon: '🎵', href: '/music-video' },
+  ...(MAESTRO_ON ? [{ title: 'An anime cartoon', description: 'Your characters, your story, made in anime style.', icon: '✦', href: '/maestro' }] : []),
 ];
 
 const trustPoints = [
@@ -45,28 +33,21 @@ export default function HomePage() {
           role="img"
           aria-label="Cinematic worlds brought to life with CineXVideo"
         />
-        <div id="create" className="cinex-cta-wrap">
-            <Link href="/create" className="cinex-primary-cta">
-              <span className="clapper" aria-hidden="true">▰</span>
-              Create a Video
-            </Link>
-        </div>
-      </section>
-
-      <section className="cinex-secondary cinex-container" aria-labelledby="cinex-options-title">
-        <h2 id="cinex-options-title">Choose your starting point</h2>
-        <div className="cinex-actions" aria-label="Choose how to begin">
-          {workflowOptions.map((option) => (
-            <Link key={option.href} href={option.href} className="cinex-action-card">
-              <span className="cinex-action-icon" aria-hidden="true">
-                {option.icon}
-              </span>
-              <span className="cinex-action-text">
-                <strong>{option.title}</strong>
-                <small>{option.description}</small>
-              </span>
-            </Link>
-          ))}
+        <div id="create" className="cinex-make">
+          <h2 className="cinex-make-title">What do you want to make?</h2>
+          <div className="cinex-make-grid">
+            {makeOptions.map((option) => (
+              <Link key={option.href} href={option.href} className="cinex-make-card">
+                <span className="cinex-make-icon" aria-hidden="true">{option.icon}</span>
+                <span className="cinex-make-text">
+                  <strong>{option.title}</strong>
+                  <small>{option.description}</small>
+                </span>
+                <span className="cinex-make-go" aria-hidden="true">›</span>
+              </Link>
+            ))}
+          </div>
+          <p className="cinex-make-note">You always see the price before anything is charged. <Link href="/templates">Or start from a template</Link>.</p>
         </div>
       </section>
 

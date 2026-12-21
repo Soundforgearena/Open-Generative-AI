@@ -2,6 +2,7 @@ import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import './globals.css';
 import DemoModeBanner from '@/components/DemoModeBanner';
+import TextBoxHelper from '@/components/ui/TextBoxHelper';
 import { shouldGateRequest } from '@/lib/site-gate';
 
 export const metadata = {
@@ -30,7 +31,7 @@ export default async function RootLayout({ children }) {
 
   return (
     <html lang="en">
-      <body><DemoModeBanner />{children}</body>
+      <body><DemoModeBanner />{children}<TextBoxHelper /></body>
     </html>
   );
 }

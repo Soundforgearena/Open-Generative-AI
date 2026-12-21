@@ -13,6 +13,7 @@ import {
   saveSeriesEpisode,
 } from '@/lib/cinexvideo-client';
 import VideoTierPicker from '@/components/VideoTierPicker';
+import AskAiDirectorButton from '@/components/AskAiDirectorButton';
 
 const EPISODE_COUNTS = [3, 4, 5, 6, 8, 10, 12];
 const LENGTHS = [30, 60, 90, 120];
@@ -251,6 +252,7 @@ export default function SeriesPlanner({ startFromProject = null }) {
             What is your series about?
             <textarea value={form.idea} onChange={(e) => setForm({ ...form, idea: e.target.value })} rows={5} placeholder="Example: A nurse finds out the billionaire she is caring for is the father who left her. Each episode a new secret about the family comes out." />
           </label>
+          <AskAiDirectorButton fieldType="idea" label="Series idea" value={form.idea} context={{ sourceType: 'series' }} onApply={(t) => setForm((f) => ({ ...f, idea: t }))} />
           <div className="cinex-form-grid">
             <label>
               Episodes
@@ -351,6 +353,7 @@ export default function SeriesPlanner({ startFromProject = null }) {
                         placeholder="What happens, or lines you want said. The Director keeps your ideas and ties them to the story so far, with the same characters."
                       />
                     </label>
+                    <AskAiDirectorButton fieldType="story" label="This episode" value={ownText[episode.project_id] || ''} context={{ sourceType: 'series-episode' }} onApply={(t) => setOwnText((o) => ({ ...o, [episode.project_id]: t }))} />
                     <button type="button" className="cinex-route-primary" disabled={Boolean(busy)} onClick={() => setConfirm({ kind: 'episode', id: episode.project_id })}>
                       {busy === episode.project_id ? 'The Director is planning...' : `Plan this episode's scenes${pricing?.series_episode ? ` · about ${pricing.series_episode.typical_credits} credits` : ''}`}
                     </button>
