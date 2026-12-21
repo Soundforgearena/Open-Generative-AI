@@ -605,3 +605,13 @@ test('AI character design prompt: original anime model sheet, never writes the n
   assert.doesNotMatch(p, /\[|\n/);
   assert.match(designPrompt({ fromPicture: true }), /Redraw the person/);
 });
+
+test('Studio reads scene and videoOption only after declaring them (no render crash)', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const src = await readFile(new URL('../components/studio/Studio.js', import.meta.url), 'utf8');
+  const scene = src.indexOf('  const scene = scenes[index]');
+  const option = src.indexOf('  const videoOption = ');
+  const autoMake = src.indexOf('const autoMake = useRef(false)');
+  assert.ok(scene > 0 && option > 0 && autoMake > 0);
+  assert.ok(autoMake > scene && autoMake > option, 'auto-make effect must come after scene and videoOption');
+});
