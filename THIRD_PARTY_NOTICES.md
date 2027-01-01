@@ -1,6 +1,7 @@
 # Third-party notices
 
-CineXVideo's AI Director uses adapted material from these projects.
+CineXVideo uses these projects. The AI Director uses adapted material from the
+first two; the others draw animated lyrics on music videos.
 
 ## Visual Skills
 
@@ -41,3 +42,18 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## HyperFrames
+
+- Author: HeyGen
+- Source: https://github.com/heygen-com/hyperframes
+- License: Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
+- Used in: `lib/exports/lyric-overlay.js`, installed unchanged in the server
+  image from `render/lyrics/package.json`. The lyric designs
+  (`render/lyrics/template.html`) are CineXVideo's own. GSAP is not used.
+
+## Lyric typefaces
+
+Cormorant Garamond, Montserrat and Anton, from Fontsource, under the SIL Open
+Font License 1.1 (https://openfontlicense.org). Each package in the server
+image carries its copyright notice and licence.

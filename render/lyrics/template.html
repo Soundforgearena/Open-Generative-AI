@@ -1,0 +1,97 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+/*FONTS*/
+html, body { margin: 0; background: transparent; }
+#root { position: relative; overflow: hidden; }
+.cue { position: absolute; left: 10%; right: 10%; bottom: 0; display: flex; flex-wrap: wrap; justify-content: center; visibility: hidden; color: #fff; text-align: center; }
+.word { position: relative; display: inline-block; white-space: pre; }
+.gold { position: absolute; left: 0; top: 0; color: #f4c65d; clip-path: inset(-20% 100% -20% 0); text-shadow: none; }
+.cinematic { font-family: "CX Lyrics", serif; font-weight: 600; font-style: italic; line-height: 1.12; text-shadow: 0 0 2px rgba(0,0,0,.55), 0 2px 10px rgba(0,0,0,.75), 0 0 34px rgba(0,0,0,.45); }
+.singalong { font-family: "CX Lyrics", sans-serif; font-weight: 800; line-height: 1.2; text-shadow: 0 0 2px rgba(0,0,0,.6), 0 3px 10px rgba(0,0,0,.7), 0 0 30px rgba(0,0,0,.4); }
+.impact { font-family: "CX Lyrics", sans-serif; font-weight: 400; line-height: 1.14; text-transform: uppercase; letter-spacing: .012em; text-shadow: 0 0 2px rgba(0,0,0,.6), 0 4px 14px rgba(0,0,0,.7), 0 0 36px rgba(0,0,0,.4); }
+</style>
+</head>
+<body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="__SECONDS__" data-width="__WIDTH__" data-height="__HEIGHT__" data-no-timeline style="width:__WIDTH__px;height:__HEIGHT__px"></div>
+<script>
+(function () {
+  var data = __DATA__;
+  var root = document.getElementById('root');
+  var H = data.height, unit = data.unit, style = data.style;
+  var base = { cinematic: 0.082, singalong: 0.068, impact: 0.112 }[style] * unit;
+  var clamp = function (x) { return Math.max(0, Math.min(1, x)); };
+  var out = function (x) { return 1 - Math.pow(1 - clamp(x), 3); };
+
+  var cues = data.cues.map(function (cue) {
+    var el = document.createElement('div');
+    el.className = 'cue ' + style;
+    el.style.paddingBottom = Math.round(H * 0.12) + 'px';
+    var words = cue.words.map(function (w) {
+      var s = document.createElement('span');
+      s.className = 'word';
+      s.textContent = w.text;
+      var gold = null;
+      if (style === 'singalong') {
+        gold = document.createElement('span');
+        gold.className = 'gold';
+        gold.textContent = w.text;
+        s.appendChild(gold);
+      }
+      el.appendChild(s);
+      return { el: s, gold: gold, start: w.start, end: w.end };
+    });
+    root.appendChild(el);
+    return { el: el, words: words, start: cue.start, end: cue.end };
+  });
+
+  // Largest size at which the card fits its two lines and its longest word.
+  function fit(cue) {
+    var size = base;
+    for (var i = 0; i < 24; i += 1) {
+      cue.el.style.fontSize = size + 'px';
+      cue.el.style.columnGap = size * 0.27 + 'px';
+      if (cue.el.offsetHeight <= H * 0.97 && cue.el.scrollWidth <= cue.el.clientWidth + 1) break;
+      size *= 0.94;
+    }
+  }
+
+  // Every frame is drawn from the time alone, so frames can render in any order.
+  function renderAt(seconds) {
+    var t = seconds * 1000 + 1;
+    cues.forEach(function (cue) {
+      var on = t >= cue.start && t < cue.end;
+      cue.el.style.visibility = on ? 'visible' : 'hidden';
+      if (!on) return;
+      fit(cue);
+      // Fade only after the last word is sung, however little time that leaves.
+      var spare = cue.end - cue.words[cue.words.length - 1].end;
+      var leave = clamp((cue.end - t) / Math.max(60, Math.min(style === 'impact' ? 90 : 200, spare)));
+      cue.el.style.opacity = style === 'singalong' ? Math.min(leave, out((t - cue.start) / 140)) : leave;
+      cue.words.forEach(function (w) {
+        if (style === 'cinematic') {
+          var p = out((t - (w.start - 120)) / 420);
+          w.el.style.opacity = p;
+          w.el.style.transform = 'translateY(' + ((1 - p) * 0.14).toFixed(4) + 'em)';
+          w.el.style.filter = p < 1 ? 'blur(' + ((1 - p) * 0.09).toFixed(4) + 'em)' : 'none';
+        } else if (style === 'singalong') {
+          var q = clamp((t - w.start) / Math.max(90, w.end - w.start));
+          w.gold.style.clipPath = 'inset(-20% ' + ((1 - q) * 100).toFixed(2) + '% -20% 0)';
+        } else {
+          var r = out((t - (w.start - 60)) / 150);
+          var singing = t >= w.start - 60 && t < Math.max(w.end, w.start + 160);
+          w.el.style.opacity = clamp(r * 1.6);
+          w.el.style.transform = 'scale(' + (1 + (1 - r) * 0.28).toFixed(4) + ')';
+          w.el.style.color = singing ? '#f4c65d' : '#fff';
+        }
+      });
+    });
+  }
+  window.addEventListener('hf-seek', function (e) { renderAt(e.detail.time); });
+  renderAt(0);
+})();
+</script>
+</body>
+</html>

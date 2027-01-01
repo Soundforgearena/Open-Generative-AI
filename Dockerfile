@@ -51,6 +51,24 @@ ENV NEXT_PUBLIC_CINEX_MAESTRO_VOICES=${NEXT_PUBLIC_CINEX_MAESTRO_VOICES}
 
 RUN npm run build
 
+# ---------------------------------------------------------------- lyrics
+# Animated lyrics on music videos: HyperFrames (Apache 2.0), the lyric fonts
+# and the headless Chrome it draws with, pinned and kept apart from the app.
+FROM node:22-bookworm-slim AS lyrics
+WORKDIR /opt/lyrics
+COPY render/lyrics/ ./
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ca-certificates curl unzip \
+  && rm -rf /var/lib/apt/lists/* \
+  && npm ci --omit=dev --ignore-scripts
+ARG LYRIC_CHROME_VERSION=150.0.7871.124
+ARG LYRIC_CHROME_SHA256=98de0bcdc661d14b2fc122ae99a27df35d47e464e8d38a4a5e01f81a4ce295c2
+RUN curl -fsSL -o /tmp/chrome.zip "https://storage.googleapis.com/chrome-for-testing-public/${LYRIC_CHROME_VERSION}/linux64/chrome-headless-shell-linux64.zip" \
+  && echo "${LYRIC_CHROME_SHA256}  /tmp/chrome.zip" | sha256sum -c - \
+  && unzip -q /tmp/chrome.zip -d /opt/lyrics \
+  && ln -s chrome-headless-shell-linux64/chrome-headless-shell /opt/lyrics/chrome-headless-shell \
+  && rm /tmp/chrome.zip
+
 # ---------------------------------------------------------------- runner
 # next.config.mjs sets output: 'standalone', so the build emits a minimal
 # server bundled with only the modules it actually traced. The runner stage
@@ -94,6 +112,17 @@ RUN mkdir -p /opt/vocals \
   && /opt/whisper/venv/bin/python -c "import onnxruntime, numpy; onnxruntime.InferenceSession('/opt/vocals/Kim_Vocal_2.onnx', providers=['CPUExecutionProvider'])"
 ENV VOCAL_SEPARATION_MODEL=/opt/vocals/Kim_Vocal_2.onnx
 
+# Animated lyrics: the renderer built above plus the system libraries its
+# Chrome needs.
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends \
+    libasound2 libatk-bridge2.0-0 libatk1.0-0 libatspi2.0-0 libdbus-1-3 libdrm2 libexpat1 libgbm1 \
+    libglib2.0-0 libnspr4 libnss3 libudev1 libx11-6 libxcb1 libxcomposite1 libxdamage1 libxext6 \
+    libxfixes3 libxkbcommon0 libxrandr2 \
+  && rm -rf /var/lib/apt/lists/*
+COPY --from=lyrics /opt/lyrics /opt/lyrics
+ENV LYRIC_RENDER_DIR=/opt/lyrics
+
 RUN groupadd -g 1001 nodejs \
   && useradd -u 1001 -g nodejs -M -s /usr/sbin/nologin nextjs
 
@@ -106,6 +135,10 @@ COPY --from=builder --chown=nextjs:nodejs /app/scripts/lyric_timing.py ./scripts
 COPY --from=builder --chown=nextjs:nodejs /app/scripts/vocal_separate.py ./scripts/vocal_separate.py
 
 USER nextjs
+
+# Draw one real lyric as the user the site runs as. If this image can't, the
+# build stops here and the version already live keeps running.
+RUN node /opt/lyrics/selfcheck.mjs
 
 EXPOSE 3000
 

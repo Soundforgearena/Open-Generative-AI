@@ -129,7 +129,7 @@ export default function TermsPage() {
         <p>{LEGAL.entity}, which runs {LEGAL.service}, {LEGAL.location}. For account help, billing and credits, safety reports and moderation appeals, privacy requests, legal notices and copyright complaints, email {mail(LEGAL.support)}. Please put the topic in the subject line (for example “Safety report” or “Copyright notice”) so it reaches the right person quickly.</p>
 
         <h2>Credits</h2>
-        <p>The AI Director uses directing guidance adapted from <a href="https://github.com/smixs/visual-skills">Visual Skills</a> by Serge Shima (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, changed for CineXVideo) and animation guidance adapted from <a href="https://github.com/dylantarre/animation-principles">Animation Principles</a> by Dylan Tarre (MIT License).</p>
+        <p>The AI Director uses directing guidance adapted from <a href="https://github.com/smixs/visual-skills">Visual Skills</a> by Serge Shima (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, changed for CineXVideo) and animation guidance adapted from <a href="https://github.com/dylantarre/animation-principles">Animation Principles</a> by Dylan Tarre (MIT License). Animated lyrics are drawn with <a href="https://github.com/heygen-com/hyperframes">HyperFrames</a> (Apache License 2.0) using the Cormorant Garamond, Montserrat and Anton typefaces (SIL Open Font License 1.1).</p>
       </div>
     </CinexRoutePage>
   );

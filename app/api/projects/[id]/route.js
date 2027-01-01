@@ -11,6 +11,8 @@ import { canRead, canWrite } from '../../../../lib/studio/access';
 import { resolveMedia } from '../../../../lib/storage/media.js';
 import { finalCutView } from '../../../../lib/storage/final-cut.js';
 import { cleanVideoTier } from '../../../../lib/generation/video-tiers.js';
+import { lyricSignature, lyricVideoReady } from '../../../../lib/exports/lyric-overlay.js';
+import { cleanLyricStyle, lyricsTimed } from '../../../../lib/music/lyric-video.js';
 import { lockState } from '../../../../lib/exports/lock-state.js';
 
 const BUCKET = 'cinexvideo-references';
@@ -51,7 +53,9 @@ export async function GET(request, { params }) {
       })
     : [];
 
-  const lock = lockState(scenes, versions);
+  // The song in use is the newest upload (the same one the download uses).
+  const songId = assets.filter((a) => a.kind === 'audio').at(-1)?.id || null;
+  const lock = lockState(scenes, versions, { lyrics: lyricSignature(project, songId) });
 
   // References live in a private bucket; hand back short-lived signed URLs only.
   const library = await Promise.all(
@@ -72,6 +76,8 @@ export async function GET(request, { params }) {
       updated_at: project.updated_at,
       music: project.director_plan?.music || null,
       has_lyrics: Boolean(String(project.director_plan?.lyrics || '').trim()),
+      // Animated lyrics on the finished video: offered here, and timed yet?
+      lyric_video: { available: project.lane === 'music_video' && lyricVideoReady(), timed: lyricsTimed(project, songId) },
       // Latest finished video, with 15-minute links to watch or download it.
       final_cut: finalCutView(project.final_cut, project.title),
       // "Lock in scenes": every scene's take for the finished video is chosen.
@@ -118,6 +124,8 @@ export async function PATCH(request, { params }) {
     if (typeof vi.match_characters === 'boolean') next.match_characters = vi.match_characters;
     // Video quality can be changed at any time; it applies to takes made after.
     if (typeof vi.video_tier === 'string') next.video_tier = cleanVideoTier(vi.video_tier);
+    // Animated lyrics on the finished music video (off unless chosen).
+    if (typeof vi.lyric_style === 'string') next.lyric_style = cleanLyricStyle(vi.lyric_style);
     if (Array.isArray(vi.style_tags)) next.style_tags = vi.style_tags.map((t) => String(t).slice(0, 32)).slice(0, 12);
     patch.visual_identity = next;
   }
