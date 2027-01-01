@@ -13,6 +13,7 @@ import { createActionLock } from '@/lib/studio/action-lock';
 import { createRetryIdempotencyKey } from '@/lib/studio/retry-idempotency-key';
 import { parseShotDirection } from '@/lib/studio/studio-model';
 import { EMOTIONS } from '@/lib/director/emotion';
+import { isAnimated } from '@/lib/generation/render-style';
 
 // Shown until the live price list loads (default model).
 const FALLBACK = { max_credits: maxDirectorCredits('assist', DIRECTOR_DEFAULT_MODEL), typical_credits: typicalDirectorCredits('assist', DIRECTOR_DEFAULT_MODEL) };
@@ -118,6 +119,7 @@ export default function StudioDirector({ scene, project, styleName, onApply, ope
         projectTitle: project?.title,
         fieldLabel: `Shot prompt for scene ${scene?.position}: ${scene?.title}`,
         style: styleName,
+        animated: isAnimated(project?.visual_identity),
         sceneContext: scene?.purpose || '',
         duration: scene?.duration_seconds,
         feeling: (() => {

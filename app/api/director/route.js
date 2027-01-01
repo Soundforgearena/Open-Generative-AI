@@ -33,6 +33,8 @@ import {
 import { rateLimit } from '../../../lib/rate-limit';
 import { EMOTION_KEYS } from '../../../lib/director/emotion';
 import { EPISODE_FLOW_BRIEF, normalizeDirectorPlan, SERIES_FLOW_BRIEF, SHOT_CRAFT_BRIEF } from '../../../lib/director/plan-normalize.js';
+import { ANIMATION_DIRECTING_BRIEF, DIRECTING_BRIEF, MUSIC_VIDEO_CRAFT_BRIEF, fieldCraft } from '../../../lib/director/film-craft.js';
+import { isAnimated } from '../../../lib/generation/render-style.js';
 import { estimateProduction, liveQuote } from '../../../lib/director/production-estimate.js';
 import { cleanVideoTier } from '../../../lib/generation/video-tiers.js';
 import { directorModel } from '../../../lib/openai-models.js';
@@ -147,11 +149,12 @@ async function handleAssist(body) {
   const system = [
     DIRECTOR_PERSONA,
     fieldBrief,
+    fieldCraft(fieldType, { animated: context.animated === true }),
     `Task: ${DIRECTOR_ACTION_BRIEFS[action]}`,
     'Return only the rewritten or newly drafted text in `suggestion`, ready to drop straight into the field — no preamble, headings or quotes.',
     'Explain the edit in `whatChanged`, give one short teaching point in `craftNote`, and offer one or two follow-up questions.',
     'Never mention vendors, models, APIs, credits, costs or internal business rules.',
-  ].join(' ');
+  ].filter(Boolean).join(' ');
 
   const details = [
     currentText
@@ -345,7 +348,7 @@ async function writeSongConcept(project, body, { takeover = false } = {}) {
   const timeline = takeover && music.lines?.length ? buildTimeline(music.lines, music.duration_ms, { cast, beat }) : [];
   const model = await callDirectorModel({
     kind: takeover ? 'song_takeover' : 'song_concept',
-    system: `${DIRECTOR_PERSONA} ${SONG_CONCEPT_BRIEF} ${takeover ? TAKEOVER_BRIEF : 'Return an empty slots list.'} Return JSON with title, story, setting, look, artists, slots and shots.`,
+    system: `${DIRECTOR_PERSONA} ${SONG_CONCEPT_BRIEF} ${MUSIC_VIDEO_CRAFT_BRIEF} ${takeover ? TAKEOVER_BRIEF : 'Return an empty slots list.'} Return JSON with title, story, setting, look, artists, slots and shots.`,
     user: songConceptInput({
       lyrics: project.director_plan?.lyrics || '',
       cast,
@@ -515,6 +518,8 @@ export async function POST(request) {
     const episodeLane = body.lane !== 'music_video';
     // Episodes flow scene into scene (and episode into episode) seamlessly.
     const laneBrief = `${LANE_BRIEF[body.lane] || LANE_BRIEF.episode}${episodeLane ? ` ${EPISODE_FLOW_BRIEF}` : ''}${episodeLane && series ? ` ${SERIES_FLOW_BRIEF}` : ''}`;
+    // A Maestro show's episodes are drawn, so they get animation acting too.
+    const animated = isAnimated(series?.project?.visual_identity);
     const kind = series ? 'series_episode' : 'plan';
     return await once(() => charge(kind, idempotencyKey, async () => {
       const seriesContext = series
@@ -522,7 +527,7 @@ export async function POST(request) {
         : '';
       const model = await callDirectorModel({
         kind,
-        system: `${DIRECTOR_PERSONA} ${laneBrief}${series ? ` ${SERIES_EPISODE_BRIEF}` : ''} ${EMOTION_BRIEF} ${SHOT_CRAFT_BRIEF} Return concise production-ready direction as JSON with creative_title, logline, visual_identity, characters, locations, outfits, scenes and emotional_arc. Plan between 4 and 12 scenes. Unless the story calls for a specific cast, crowds and supporting roles look like a real, mixed audience (Black, white, Latina and Latino, South Asian, East Asian), and every face reads as a real person with natural skin, eyes, hands and expressions. Do not mention vendors, APIs, costs, or internal business rules.`,
+        system: `${DIRECTOR_PERSONA} ${laneBrief}${series ? ` ${SERIES_EPISODE_BRIEF}` : ''} ${EMOTION_BRIEF} ${SHOT_CRAFT_BRIEF} ${DIRECTING_BRIEF}${animated ? ` ${ANIMATION_DIRECTING_BRIEF}` : ''} Return concise production-ready direction as JSON with creative_title, logline, visual_identity, characters, locations, outfits, scenes and emotional_arc. Plan between 4 and 12 scenes. Unless the story calls for a specific cast, crowds and supporting roles look like a real, mixed audience (Black, white, Latina and Latino, South Asian, East Asian), and every face reads as a real person with natural skin, eyes, hands and expressions. Do not mention vendors, APIs, costs, or internal business rules.`,
         user: series ? `${body.prompt.slice(0, 6000)}\n\n${seriesContext}` : body.prompt.slice(0, 6000),
         schemaName: series ? 'cinexvideo_director_series_episode' : 'cinexvideo_director_plan',
         schema: series ? seriesEpisodeSchema(PLAN_SCHEMA) : PLAN_SCHEMA,
