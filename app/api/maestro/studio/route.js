@@ -5,7 +5,7 @@ import { cleanVideoTier } from '../../../../lib/generation/video-tiers.js';
 import { createSeries, saveEpisodePlan } from '../../../../lib/series-store.js';
 import { castSheetSvg } from '../../../../lib/maestro/character-package.js';
 import { readReferences, referenceSheetPng } from '../../../../lib/maestro/reference-sheet.js';
-import { STUDIO_STYLE, studioEpisodePlan, studioSeriesPlan, studioVoicedEpisodePlan } from '../../../../lib/maestro/studio-handoff.js';
+import { partsPlan, STUDIO_STYLE, studioEpisodePlan, studioSeriesPlan, studioVoicedEpisodePlan } from '../../../../lib/maestro/studio-handoff.js';
 import { episodeDialogue, voiceQuote } from '../../../../lib/maestro/cloud-voices.js';
 import { recordScene, withVoiceReservation } from '../../../../lib/maestro/voice-service.js';
 import { decodeAudio, dialogueTrackMp3, lineSecondsOf, linesFromScenes } from '../../../../lib/maestro/voice-track.js';
@@ -55,13 +55,16 @@ async function recordEpisodes(plan, numbers) {
 }
 const db = { selectRows, selectOne, insertRows, updateRows };
 const MAX_EPISODES = 6;
+// One make holds at most 12 Studio episodes (parts of about two minutes).
+const MAX_PARTS = 12;
 const ASPECTS = ['16:9', '9:16', '1:1', '4:3'];
 
 function readPlan(body) {
   const plan = body?.plan;
   if (!plan || typeof plan !== 'object' || !Array.isArray(plan.episodes) || !Array.isArray(plan.cast) || !plan.cast.length) return null;
   if (JSON.stringify(plan).length > 900_000) return null;
-  return { ...plan, episodes: plan.episodes.slice(0, MAX_EPISODES), cast: plan.cast.slice(0, 6) };
+  // Long episodes (a creator's own script) are made in parts of up to 12 scenes.
+  return partsPlan({ ...plan, episodes: plan.episodes.slice(0, MAX_EPISODES), cast: plan.cast.slice(0, 10) });
 }
 
 /** Renders the cast sheet and stores it; returns its media reference or null. Unused while the look is anime. */
@@ -103,6 +106,7 @@ export async function POST(request) {
     const body = await request.json();
     const plan = readPlan(body);
     if (!plan) return safeError('Plan your show first.');
+    if (plan.episodes.length > MAX_PARTS) return safeError(`This is about ${Math.round(plan.episodes.reduce((a, e) => a + (Number(e.estimated_seconds) || 0), 0) / 60)} minutes, more than one make can hold (about 20 minutes). Make fewer episodes at a time.`);
     const videoTier = cleanVideoTier(body.video_tier);
     const episodes = plan.episodes.map((e) => ({ number: e.number, plan: normalizeDirectorPlan(studioEpisodePlan(plan, e.number)) })).filter((e) => e.plan?.scenes?.length);
     if (!episodes.length) return safeError('This plan has no scenes to make.');
@@ -122,7 +126,8 @@ export async function POST(request) {
           est = await estimateProduction(e.plan.scenes, quote).catch(() => null);
         }
         if (!est) return safeError('Prices are not available right now. Try again in a minute.', 503);
-        per.push({ number: e.number, scenes: est.scenes, seconds: est.total_seconds, credits: est.total_credits, usd: est.usd });
+        const src = plan.episodes.find((x) => x.number === e.number) || {};
+        per.push({ number: e.number, title: src.title || '', part_of: src.part_of || e.number, scenes: est.scenes, seconds: est.total_seconds, credits: est.total_credits, usd: est.usd });
       }
       const voices = voiced() && voiceRequests.length ? voiceQuote(voiceRequests, { atCost }) : null;
       const videoTotal = per.reduce((a, e) => a + e.credits, 0);
@@ -131,6 +136,8 @@ export async function POST(request) {
         episodes: per,
         voices: voices ? { typical_credits: voices.typical_credits, max_credits: voices.max_credits, lines: voices.chars } : null,
         total_credits: videoTotal + (voices?.typical_credits || 0),
+        total_seconds: per.reduce((a, e) => a + (Number(e.seconds) || 0), 0),
+        parts: per.length,
       });
     }
 

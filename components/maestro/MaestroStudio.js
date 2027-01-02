@@ -449,9 +449,7 @@ function ToonPanel({ plan }) {
   const [episode, setEpisode] = useState(1);
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
-  const [voices, setVoices] = useState(true);
   const holder = useRef(null);
-  const spoken = useRef(new Set());
   const ep = plan.episodes.find((e) => e.number === episode) || plan.episodes[0];
   const rigs = useMemo(() => Object.fromEntries(plan.cast.map((c) => [c.id, c.rig])), [plan]);
   const names = useMemo(() => Object.fromEntries(plan.cast.map((c) => [c.id, c.short])), [plan]);
@@ -475,21 +473,8 @@ function ToonPanel({ plan }) {
       if (!s || !holder.current) return;
       const sample = sampleShot(s.c, t - s.start);
       holder.current.innerHTML = frameSvg(sample, { rigs, names, width: 960, height: 540, watermark: 'CINEX ZERO preview' });
-      if (voices && playing && typeof window !== 'undefined' && window.speechSynthesis) {
-        for (const l of s.c.lines) {
-          const key = `${episode}:${l.id}`;
-          if (t - s.start >= l.start && !spoken.current.has(key)) {
-            spoken.current.add(key);
-            const u = new SpeechSynthesisUtterance(l.text);
-            const rig = rigs[l.speaker];
-            u.pitch = 0.6 + ((rig?.voice?.pitch ?? 50) / 99) * 1.2;
-            u.rate = 1.05;
-            window.speechSynthesis.speak(u);
-          }
-        }
-      }
     },
-    [shots, rigs, names, voices, playing, episode],
+    [shots, rigs, names],
   );
 
   useEffect(() => {
@@ -519,8 +504,6 @@ function ToonPanel({ plan }) {
 
   const play = () => {
     if (time >= total - 0.05) setTime(0);
-    spoken.current = new Set();
-    if (window.speechSynthesis) window.speechSynthesis.cancel();
     setPlaying(true);
   };
 
@@ -535,21 +518,18 @@ function ToonPanel({ plan }) {
             ))}
           </select>
         </label>
-        <label className="maestro-inline">
-          <input type="checkbox" checked={voices} onChange={(e) => setVoices(e.target.checked)} /> Voices (your browser&apos;s speech, free)
-        </label>
       </div>
       <div className="maestro-player" ref={holder} />
       <div className="maestro-row">
         {playing ? (
-          <button type="button" onClick={() => { setPlaying(false); window.speechSynthesis?.cancel(); }}>Pause</button>
+          <button type="button" onClick={() => setPlaying(false)}>Pause</button>
         ) : (
           <button type="button" className="maestro-primary" onClick={play}>Play</button>
         )}
         <input aria-label="Timeline" type="range" min={0} max={total} step={0.04} value={time} onChange={(e) => { setPlaying(false); setTime(Number(e.target.value)); }} />
         <span className="maestro-muted">{time.toFixed(1)}s / {total.toFixed(1)}s</span>
       </div>
-      <p className="maestro-muted">Preview timing uses estimated line lengths. The CINEX ZERO render records real voices and syncs lips to them.</p>
+      <p className="maestro-muted">Silent rough storyboard: placeholder drawings and estimated timing, to check the order of shots. The finished episode is drawn in anime with acted voices.</p>
     </section>
   );
 }
