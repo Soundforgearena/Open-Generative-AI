@@ -91,3 +91,24 @@ test('lines over comms cut to the speaker at their own station and keep their li
   assert.ok(comms && /Amara Sanyu/.test(comms.prompt) && !/Kato/.test(comms.prompt));
   assert.ok(v.windows.find((w) => w.lipSync));
 });
+
+test('a name on a screen is not in the room, "he" is the last one named, title cards have nobody', async () => {
+  const { normalizeTreatment, planFromTreatment } = await import('../lib/maestro/treatment.js');
+  const { partsPlan, studioVoicedEpisodePlan } = await import('../lib/maestro/studio-handoff.js');
+  const t = normalizeTreatment({
+    title: 'Screen test', genre: 'scifi', episode_minutes: 1,
+    cast: [{ name: 'Kato Nsubuga', role: 'hero', appearance: 'locs' }, { name: 'Dr. Damba Kiros', role: 'villain', appearance: 'grey beard' }],
+    episode: { number: 1, title: 'One', scenes: [{ heading: 'INT. LAB, NIGHT', location: 'Lab', summary: 'x', purpose: 'hook', beats: [
+      { kind: 'action', text: 'Damba stands before a machine.' },
+      { kind: 'line', speaker: 'Dr. Damba Kiros', text: 'Perhaps liberation was the mistake.', emotion: 'smug' },
+      { kind: 'action', text: 'He turns to a glowing surveillance image of Kato.' },
+      { kind: 'line', speaker: 'Dr. Damba Kiros', text: 'Let us see what one man can carry.', emotion: 'smug' },
+      { kind: 'action', text: 'Title card: RIFTWARD.' },
+    ] }] },
+  });
+  const v = studioVoicedEpisodePlan(partsPlan(planFromTreatment(t)), 1);
+  const text = v.plan.scenes.map((s) => s.prompt).join('\n');
+  assert.ok(!/Kato Nsubuga listening/.test(text));
+  assert.ok(/surveillance image of Kato\. On screen: Dr\. Damba Kiros\./.test(text));
+  assert.ok(/Title card on black: RIFTWARD\.$/m.test(text) || !/RIFTWARD\. On screen/.test(text));
+});
