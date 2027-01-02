@@ -120,3 +120,6 @@
 .cinex-route-content:has(.maestro) .cinex-route-description { font-size: 0.95rem; line-height: 1.35; }
 .cinex-route-content:has(.maestro) .cinex-route-back { display: none; }
 @media (min-width: 900px) { .qc-bar { padding-inline: max(16px, calc((100vw - 760px) / 2)); } }
+.maestro-tabs button.is-primary { background: #f3a712; color: #1d1a2b; border-color: #f3a712; font-weight: 800; }
+.maestro-advanced summary { font-size: 0.95rem; opacity: 0.9; }
+.qc textarea { min-height: 7.5rem; }

@@ -30,14 +30,16 @@ const RADIO = { display: 'flex', alignItems: 'center', gap: 8, flexDirection: 'r
 
 const MEMORY_KEY = 'cinex.maestro.memory.v1';
 const DRAFT_KEY = 'cinex.maestro.draft.v1';
+// AI video comes first: it is what creators came to make. The Showrunner and
+// the other planning tools are second, for creators who want more control.
 const TABS = [
   ['quick', 'Make my cartoon'],
-  ['showrunner', 'Showrunner (advanced)'],
+  ['zero', '🎬 AI video episode'],
+  ['showrunner', 'Showrunner'],
   ['characters', 'Character Studio'],
   ['bible', 'Production Bible'],
   ['toon', 'Storyboard preview'],
   ['academy', 'Academy'],
-  ['zero', 'Make my episode'],
 ];
 
 const DEFAULT_INPUT = {
@@ -139,10 +141,10 @@ export default function MaestroStudio() {
       {tab === 'zero' && plan && <ZeroPanel plan={plan} />}
       {tab === 'quick' && (
         <details className="maestro-advanced">
-          <summary>Advanced tools for showrunners</summary>
+          <summary>More tools: AI video episode, Showrunner, Character Studio and more</summary>
           <nav className="maestro-tabs" aria-label="Advanced tools">
             {advancedTabs.map(([id, label]) => (
-              <button key={id} type="button" onClick={() => setTab(id)}>{label}</button>
+              <button key={id} type="button" className={id === 'zero' ? 'is-primary' : ''} onClick={() => setTab(id)}>{label}</button>
             ))}
           </nav>
         </details>

@@ -3830,3 +3830,8 @@ textarea { resize: vertical; overflow-wrap: anywhere; -webkit-overflow-scrolling
 textarea, input, select, button { font-family: inherit; }
 .cinex-create-tabs button, .cinex-create-tabs a { font-size: 1rem !important; min-height: 48px; }
 .cinex-template-card span, .cinex-template-card p { font-size: max(14px, 1em); color: #e2dccf; }
+/* Native grow-to-fit where the browser supports it (Chrome, Edge); the
+   TextBoxHelper script does the same everywhere else. */
+@supports (field-sizing: content) {
+  textarea { field-sizing: content; max-height: 60vh; overflow-y: auto; }
+}
