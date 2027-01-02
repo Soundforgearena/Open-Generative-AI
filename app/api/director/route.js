@@ -10,7 +10,7 @@ import { blockedPayload, suggestSafeAlternative } from '../../../lib/moderation/
 
 /** What the user typed for the Director (not the project context). */
 function directorText(body) {
-  return [body.prompt, body.value, body.instruction].filter((v) => typeof v === 'string' && v.trim()).join('\n').slice(0, 12000);
+  return [body.prompt, body.value, body.instruction].filter((v) => typeof v === 'string' && v.trim()).join('\n').slice(0, 24000);
 }
 import { AT_COST_POLICY, isAtCostUser } from '../../../lib/billing/at-cost';
 import {
@@ -57,6 +57,7 @@ import { SONG_CONCEPT_BRIEF, SONG_CONCEPT_SCHEMA, TAKEOVER_BRIEF, normalizeSongC
 import { buildTimeline } from '../../../lib/music/lyrics.js';
 import { MAESTRO_DIALOGUE_BRIEF, MAESTRO_DIALOGUE_SCHEMA, maestroDialogueText } from '../../../lib/maestro/director-dialogue.js';
 import { MAESTRO_CHARACTER_BRIEF, MAESTRO_CHARACTER_SCHEMA, MAESTRO_CONCEPT_BRIEF, MAESTRO_CONCEPT_SCHEMA } from '../../../lib/maestro/director-concept.js';
+import { MAESTRO_TREATMENT_BRIEF, MAESTRO_TREATMENT_SCHEMA, normalizeTreatment } from '../../../lib/maestro/treatment.js';
 
 const DIRECTOR_MODEL = directorModel();
 
@@ -411,6 +412,23 @@ async function writeMaestroConcept(body, kind) {
   return { usage: model.usage, response: Response.json(character ? { character: model.data.character } : { concept: model.data }) };
 }
 
+/**
+ * Maestro: the creator's own treatment or script read into cast, world,
+ * season and their episode's scenes, line by line (checked before returning).
+ */
+async function readMaestroTreatment(body) {
+  const model = await callDirectorModel({
+    kind: 'maestro_treatment',
+    system: `${DIRECTOR_PERSONA} ${MAESTRO_TREATMENT_BRIEF}`,
+    user: `The creator's treatment:\n\n${body.prompt}`,
+    schemaName: 'cinexvideo_maestro_treatment',
+    schema: MAESTRO_TREATMENT_SCHEMA,
+  });
+  const treatment = model ? normalizeTreatment(model.data) : null;
+  if (!treatment) return { response: safeError('The AI Director could not read that treatment. Try again, or shorten it.', 502) };
+  return { usage: model.usage, response: Response.json({ treatment }) };
+}
+
 /** Public price list for the Director, in credits (1 credit = $0.01). */
 export async function GET(request) {
   let paidAvailable = null;
@@ -433,7 +451,7 @@ export async function GET(request) {
     series_episode: price('series_episode'),
     song_concept: price('song_concept'),
     song_takeover: price('song_takeover'),
-    ...(maestroDirectorEnabled() ? { maestro_dialogue: price('maestro_dialogue'), maestro_concept: price('maestro_concept'), maestro_character: price('maestro_character') } : {}),
+    ...(maestroDirectorEnabled() ? { maestro_dialogue: price('maestro_dialogue'), maestro_concept: price('maestro_concept'), maestro_character: price('maestro_character'), maestro_treatment: price('maestro_treatment') } : {}),
     paid_credits_available: paidAvailable,
     at_cost: atCost,
     policy: DIRECTOR_PRICING_POLICY,
@@ -502,6 +520,11 @@ export async function POST(request) {
       if (!maestroDirectorEnabled()) return safeError('That Director mode is not available.', 404);
       if (!body.maestro || typeof body.maestro !== 'object' || !Array.isArray(body.maestro.episode?.scenes) || !body.maestro.episode.scenes.length) return safeError('Plan the episode first.');
       return await once(() => charge('maestro_dialogue', idempotencyKey, () => writeMaestroDialogue(body)));
+    }
+    if (body.mode === 'maestro_treatment') {
+      if (!maestroDirectorEnabled()) return safeError('That Director mode is not available.', 404);
+      if (body.prompt.trim().length < 200) return safeError('Paste your whole treatment or script.');
+      return await once(() => charge('maestro_treatment', idempotencyKey, () => readMaestroTreatment(body)));
     }
     if (body.mode === 'maestro_concept' || body.mode === 'maestro_character') {
       if (!maestroDirectorEnabled()) return safeError('That Director mode is not available.', 404);

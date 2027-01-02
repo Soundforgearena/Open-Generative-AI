@@ -11,21 +11,23 @@
 //      and the Studio opens with "Make my episode" and its price ready to
 //      confirm. Nothing paid runs before the creator has seen the price.
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { planProduction } from '@/lib/maestro/showrunner';
 import { maestroConceptText, normalizeMaestroConcept } from '@/lib/maestro/director-concept';
 import { applyDirectorDialogue, maestroDialogueInput, normalizeMaestroDialogue } from '@/lib/maestro/director-dialogue';
 import { ELEVEN_VOICES, elevenVoiceLabel } from '@/lib/maestro/voices';
-import { getDirectorPricing, maestroDesign, maestroStudio, requestMaestroConcept, requestMaestroDialogue } from '@/lib/cinexvideo-client';
+import { getDirectorPricing, maestroDesign, maestroStudio, requestMaestroConcept, requestMaestroDialogue, requestMaestroTreatment } from '@/lib/cinexvideo-client';
+import { looksLikeTreatment, planFromTreatment, treatmentPrompt } from '@/lib/maestro/treatment';
+import CheckBeforePay from './CheckBeforePay';
 import { VIDEO_TIERS } from '@/lib/generation/video-tiers';
 import AskAiDirectorButton from '@/components/AskAiDirectorButton';
 
 const STUDIO_ON = process.env.NEXT_PUBLIC_CINEX_MAESTRO_STUDIO === 'on';
 const DIRECTOR_ON = process.env.NEXT_PUBLIC_CINEX_MAESTRO_DIRECTOR === 'on';
-const MAX_CAST = 6;
+const MAX_CAST = 10;
 const MAX_PICTURES = 3;
-const LENGTHS = [[30, '30 seconds'], [60, '1 minute'], [90, '1.5 minutes']];
+const LENGTHS = [[60, '1 minute'], [90, '1.5 minutes'], [120, '2 minutes']];
 
 const emptyMember = () => ({ name: '', role: '', gender: '', voice: '', looks: '', pictures: [], design: { step: 'idle' } });
 
@@ -57,16 +59,22 @@ export default function QuickCartoon({ memory, onPlan }) {
   const [mode, setMode] = useState(DIRECTOR_ON ? 'director' : 'write');
   const [story, setStory] = useState('');
   const [episodes, setEpisodes] = useState(1);
-  const [seconds, setSeconds] = useState(60);
+  const [seconds, setSeconds] = useState(90);
   const [tier, setTier] = useState('standard');
   const [aspect, setAspect] = useState('16:9');
   const [price, setPrice] = useState({ step: 'idle' });
+  // A pasted treatment or script, read by the AI Director (priced first).
+  const [treatment, setTreatment] = useState(null);
+  const [reading, setReading] = useState({ step: 'idle' });
+  const readFor = useRef('');
   const [job, setJob] = useState({ step: 'idle' });
   const keyRef = useRef(null);
 
   const named = cast.filter((c) => c.name.trim());
   const hasPictures = named.some((c) => c.pictures.length);
-  const ready = named.length > 0 && story.trim().length >= 12 && (!hasPictures || rights);
+  const script = mode === 'script';
+  const storyDone = script ? Boolean(treatment) : story.trim().length >= 12;
+  const ready = named.length > 0 && storyDone && (!hasPictures || rights);
 
   const inputFor = (premise) => ({
     premise,
@@ -75,22 +83,65 @@ export default function QuickCartoon({ memory, onPlan }) {
     cast: named.map((c) => ({
       name: c.name.trim(),
       role: c.role.trim(),
+      ...(c.looks.trim() ? { looks: c.looks.trim() } : {}),
       ...(c.gender ? { gender: c.gender } : {}),
     })),
   });
-  // The voice each creator picked, on the planned character.
+  // What the creator chose for each character (voice, description) on the plan.
   const withVoices = (plan) => ({
     ...plan,
     cast: plan.cast.map((m) => {
-      const pick = named.find((c) => c.name.trim() === m.name)?.voice;
-      return pick ? { ...m, rig: { ...m.rig, voice: { ...m.rig.voice, eleven: pick } } } : m;
+      const mine = named.find((c) => c.name.trim().toLowerCase() === String(m.name).toLowerCase());
+      if (!mine) return m;
+      const looks = mine.looks.trim();
+      const out = looks ? { ...m, look_text: looks } : m;
+      return mine.voice ? { ...out, rig: { ...out.rig, voice: { ...out.rig.voice, eleven: mine.voice } } } : out;
     }),
   });
+  const buildPlan = (premise) => (script && treatment ? withVoices(planFromTreatment(treatment, { memory })) : withVoices(planProduction(inputFor(premise), { memory })));
+  const pictures = Object.fromEntries(named.filter((c) => c.pictures[0]).map((c) => [c.name.trim(), c.pictures[0]]));
   const references = () => named.filter((c) => c.pictures.length).map((c) => ({ name: c.name.trim(), rights, images: c.pictures }));
 
   // Prices change with the inputs; show them again before anything runs.
-  const castKey = cast.map((c) => `${c.name}|${c.role}|${c.gender}|${c.voice}|${c.pictures.length}`).join(';');
-  useEffect(() => { setPrice({ step: 'idle' }); }, [castKey, story, mode, episodes, seconds, tier]);
+  const castKey = cast.map((c) => `${c.name}|${c.role}|${c.gender}|${c.voice}|${c.looks}|${c.pictures.length}`).join(';');
+  useEffect(() => { setPrice({ step: 'idle' }); }, [castKey, story, mode, episodes, seconds, tier, treatment]);
+  // The free check: the plan exactly as it would be made (not for AI Director ideas, written at Make).
+  const preview = useMemo(() => {
+    if (!named.length || mode === 'director' || !storyDone) return null;
+    try { return buildPlan(story.trim()); } catch { return null; }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [castKey, story, mode, episodes, seconds, treatment, storyDone]);
+
+  // Reading a treatment: price first (typical and most), then one paid read.
+  const readQuote = async () => {
+    setReading({ step: 'pricing' });
+    try {
+      const d = await getDirectorPricing();
+      if (!d?.maestro_treatment) throw new Error('Reading scripts is not open yet.');
+      setReading({ step: 'confirm', typical: d.maestro_treatment.typical_credits, max: d.maestro_treatment.max_credits });
+    } catch (e) {
+      setReading({ step: 'error', message: e.status === 401 ? 'Sign in to read your script.' : e.message || 'Prices are not available right now.' });
+    }
+  };
+  const readScript = async () => {
+    setReading({ step: 'working' });
+    try {
+      const sent = treatmentPrompt(story);
+      const t = await requestMaestroTreatment(sent);
+      if (!t) throw new Error('The AI Director could not read that script. Nothing was charged.');
+      readFor.current = story;
+      setTreatment(t);
+      // The script's characters fill step 1; pictures already added stay.
+      setCast((list) => t.cast.slice(0, MAX_CAST).map((m) => {
+        const had = list.find((c) => c.name.trim().toLowerCase() === m.name.toLowerCase());
+        const gender = m.look?.presents === 'feminine' ? 'f' : m.look?.presents === 'masculine' ? 'm' : '';
+        return { ...emptyMember(), ...(had || {}), name: m.name, role: [m.alias, m.role].filter(Boolean).join(', ').slice(0, 60), looks: had?.looks || m.appearance, gender: had?.gender || gender };
+      }));
+      setReading({ step: 'done' });
+    } catch (e) {
+      setReading({ step: 'error', message: e.status === 401 ? 'Sign in to read your script.' : e.message || 'Your script could not be read.' });
+    }
+  };
 
   const update = (i, patch) => setCast((list) => list.map((c, k) => (k === i ? { ...c, ...patch } : c)));
   const addPictures = async (i, files) => {
@@ -131,13 +182,13 @@ export default function QuickCartoon({ memory, onPlan }) {
     setPrice({ step: 'loading' });
     try {
       // A provisional plan, made on this device, prices the episodes.
-      const plan = withVoices(planProduction(inputFor(story.trim()), { memory }));
+      const plan = buildPlan(story.trim());
       const [studio, director] = await Promise.all([
         maestroStudio('estimate', { plan, video_tier: tier }),
         DIRECTOR_ON ? getDirectorPricing().catch(() => null) : Promise.resolve(null),
       ]);
       const concept = mode === 'director' ? director?.maestro_concept : null;
-      const dialogue = director?.maestro_dialogue || null;
+      const dialogue = script ? null : director?.maestro_dialogue || null;
       const directorMax = (concept?.max_credits || 0) + (dialogue ? dialogue.max_credits * episodes : 0);
       const directorTypical = (concept?.typical_credits || 0) + (dialogue ? dialogue.typical_credits * episodes : 0);
       keyRef.current = requestKey();
@@ -148,6 +199,8 @@ export default function QuickCartoon({ memory, onPlan }) {
         voices: studio.voices,
         director: directorTypical ? { typical: directorTypical, max: directorMax } : null,
         scenes: studio.episodes.reduce((a, e) => a + e.scenes, 0),
+        seconds: studio.total_seconds || studio.episodes.reduce((a, e) => a + (e.seconds || 0), 0),
+        parts: studio.parts || studio.episodes.length,
       });
     } catch (e) {
       setPrice({ step: 'error', message: e.status === 401 ? 'Sign in to make your cartoon.' : e.message || 'Prices are not available right now.' });
@@ -168,8 +221,9 @@ export default function QuickCartoon({ memory, onPlan }) {
         input = { ...input, premise, genre: c.genre, cast: input.cast.length ? input.cast : c.cast };
       }
       setJob({ step: 'working', label: 'Planning your episodes…' });
-      let plan = withVoices(planProduction(input, { memory }));
-      if (DIRECTOR_ON) {
+      let plan = script ? buildPlan(premise) : withVoices(planProduction(input, { memory }));
+      // A creator's own script keeps their lines; the Director writes only the others.
+      if (DIRECTOR_ON && !script) {
         for (const ep of plan.episodes) {
           setJob({ step: 'working', label: `The AI Director is writing episode ${ep.number}'s dialogue…` });
           const creatorText = [premise, ...input.cast.map((c) => `${c.name} (${c.role || 'character'})`)].join('\n');
@@ -201,7 +255,7 @@ export default function QuickCartoon({ memory, onPlan }) {
   const busy = job.step === 'working';
   const steps = [
     ['Characters', named.length > 0 && (!hasPictures || rights)],
-    ['Story', story.trim().length >= 12],
+    ['Story', storyDone],
     ['Make it', job.step === 'done'],
   ];
   const tierLabel = VIDEO_TIERS.find((t) => t.id === tier)?.label || tier;
@@ -268,9 +322,9 @@ export default function QuickCartoon({ memory, onPlan }) {
                 </select>
                 {cast.length > 1 && <button type="button" className="qc-chip qc-remove" aria-label="Remove character" disabled={busy} onClick={() => setCast((l) => l.filter((_, k) => k !== i))}>✕</button>}
               </div>
-              {(c.design.step === 'confirm' || c.looks) && (
-                <input aria-label="Looks like" value={c.looks} maxLength={400} disabled={busy} placeholder="Looks like (optional): long locs, beard, black hoodie" onChange={(e) => update(i, { looks: e.target.value })} />
-              )}
+              <textarea className="qc-looks" aria-label={`Describe ${c.name.trim() || 'this character'}`} rows={2} value={c.looks} maxLength={600} disabled={busy}
+                placeholder="Describe them (optional): face, hair, build, what they wear, powers. E.g. long dark locs tied up, short beard, steel armour with gold trim, glowing chest core."
+                onChange={(e) => update(i, { looks: e.target.value })} />
               {c.design.step === 'done' && <p className="qc-note">Anime design added.</p>}
               {c.design.step === 'error' && <p className="qc-note">{c.design.message}</p>}
             </div>
@@ -290,21 +344,50 @@ export default function QuickCartoon({ memory, onPlan }) {
         <div className="qc-toggle" role="radiogroup" aria-label="Who writes the story">
           <button type="button" role="radio" aria-checked={mode === 'director'} className={mode === 'director' ? 'is-on' : ''} disabled={busy || !DIRECTOR_ON} onClick={() => setMode('director')}>✦ AI Director</button>
           <button type="button" role="radio" aria-checked={mode === 'write'} className={mode === 'write' ? 'is-on' : ''} disabled={busy} onClick={() => setMode('write')}>I&apos;ll write it</button>
+          {DIRECTOR_ON && <button type="button" role="radio" aria-checked={script} className={script ? 'is-on' : ''} disabled={busy} onClick={() => setMode('script')}>📜 Paste my script</button>}
         </div>
-        <textarea aria-label={mode === 'director' ? 'Your idea' : 'Your storyline'} rows={mode === 'director' ? 3 : 6} maxLength={mode === 'director' ? 1500 : 4000} value={story} disabled={busy}
-          placeholder={mode === 'director' ? 'Your idea in a sentence: Kai races across a neon city to deliver a glowing package before midnight.' : 'Your storyline, start to finish. Use your characters\u2019 names.'}
+        {script && <p className="qc-note">Paste your whole treatment or script: characters, world, scenes and dialogue. The AI Director reads it and fills in everything, and your lines are kept word for word.</p>}
+        <textarea aria-label={mode === 'director' ? 'Your idea' : script ? 'Your script' : 'Your storyline'} rows={mode === 'director' ? 3 : script ? 10 : 6} maxLength={mode === 'director' ? 1500 : script ? 40000 : 4000} value={story} disabled={busy || reading.step === 'working'}
+          placeholder={mode === 'director' ? 'Your idea in a sentence: Kai races across a neon city to deliver a glowing package before midnight.' : script ? 'Paste your treatment or script here: title, characters, scenes, dialogue\u2026' : 'Your storyline, start to finish. Use your characters\u2019 names.'}
           onChange={(e) => setStory(e.target.value)} />
-        {!busy && <AskAiDirectorButton fieldType={mode === 'director' ? 'idea' : 'story'} label={mode === 'director' ? 'Your idea' : 'Your storyline'} value={story} context={{ sourceType: 'maestro', style: 'Japanese TV anime', characters: named.map((c) => `${c.name.trim()}${c.role ? ` (${c.role})` : ''}`).join(', ') }} onApply={(t) => setStory(t)} />}
+        {mode === 'write' && looksLikeTreatment(story) && DIRECTOR_ON && (
+          <p className="qc-note">This looks like a script. <button type="button" className="qc-link" onClick={() => setMode('script')}>Switch to Paste my script</button> so your scenes and lines are kept as written.</p>
+        )}
+        {script && (
+          <div className="qc-read">
+            {treatment && readFor.current === story ? (
+              <p className="qc-note">✓ Read: <b>{treatment.title}</b>, {treatment.cast.length} characters, {treatment.episode.scenes.length} scenes in &ldquo;{treatment.episode.title}&rdquo;{treatment.season.length > 1 ? `, ${treatment.season.length}-episode season saved in the Bible` : ''}. Check the characters above, then see the price.</p>
+            ) : reading.step === 'confirm' ? (
+              <>
+                <button type="button" className="qc-chip is-gold" disabled={story.trim().length < 200} onClick={readScript}>✦ Read it · about {reading.typical} credits (at most {reading.max})</button>
+                <button type="button" className="qc-chip" onClick={() => setReading({ step: 'idle' })}>Cancel</button>
+              </>
+            ) : (
+              <button type="button" className="qc-chip is-gold" disabled={busy || story.trim().length < 200 || ['pricing', 'working'].includes(reading.step)} onClick={readQuote}>
+                {reading.step === 'working' ? 'The AI Director is reading your script (about a minute)…' : reading.step === 'pricing' ? '…' : treatment ? '✦ Read the changes' : '✦ Read my script with the AI Director'}
+              </button>
+            )}
+            {reading.step === 'error' && <p className="qc-note">{reading.message}</p>}
+          </div>
+        )}
+        {!busy && !script && <AskAiDirectorButton fieldType={mode === 'director' ? 'idea' : 'story'} label={mode === 'director' ? 'Your idea' : 'Your storyline'} value={story} context={{ sourceType: 'maestro', style: 'Japanese TV anime', characters: named.map((c) => `${c.name.trim()}${c.role ? ` (${c.role})` : ''}`).join(', ') }} onApply={(t) => setStory(t)} />}
         <details className="qc-options">
-          <summary>{episodes} episode{episodes === 1 ? '' : 's'} · {lengthLabel} · {tierLabel} · {shapeLabel} <span>Change</span></summary>
+          <summary>{script ? `Length from your script${preview ? ` (about ${Math.max(1, Math.round((preview.episodes[0]?.estimated_seconds || 0) / 60))} min)` : ''}` : `${episodes} episode${episodes === 1 ? '' : 's'} · ${lengthLabel}`} · {tierLabel} · {shapeLabel} <span>Change</span></summary>
           <div className="qc-fields">
+            {!script && <>
             <label>Episodes<select value={episodes} disabled={busy} onChange={(e) => setEpisodes(Number(e.target.value))}>{[1, 2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
             <label>Length<select value={seconds} disabled={busy} onChange={(e) => setSeconds(Number(e.target.value))}>{LENGTHS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+            </>}
             <label>Quality<select value={tier} disabled={busy} onChange={(e) => setTier(e.target.value)}>{VIDEO_TIERS.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}</select></label>
             <label>Shape<select value={aspect} disabled={busy} onChange={(e) => setAspect(e.target.value)}><option value="16:9">Wide</option><option value="9:16">Tall</option><option value="1:1">Square</option></select></label>
           </div>
         </details>
+        {script && treatment?.episode_minutes > 0 && preview && (
+          <p className="qc-note">Your script asks for about {treatment.episode_minutes} minutes. As written it runs about {Math.max(1, Math.round((preview.episodes[0]?.estimated_seconds || 0) / 60))} minutes; the price below is for what is written.</p>
+        )}
       </div>
+
+      {preview && <CheckBeforePay plan={preview} pictures={pictures} />}
 
       {(price.step === 'error' || job.step === 'error' || job.step === 'working' || job.step === 'done') && (
         <p className="qc-status" role="status">{job.step === 'working' ? job.label : job.step === 'done' ? 'Your episode is ready in the Studio. Opening it now…' : job.step === 'error' ? job.message : price.message}</p>
@@ -315,8 +398,8 @@ export default function QuickCartoon({ memory, onPlan }) {
           <strong><span className="qc-num">3</span> {price.step === 'ready' ? `About ${price.total.toLocaleString()} credits` : 'Make it'}</strong>
           <span>
             {price.step === 'ready'
-              ? `$${(price.total / 100).toFixed(2)} · ${price.scenes} scenes · voices and AI Director included`
-              : !ready ? `Next: ${!named.length ? 'name a character' : hasPictures && !rights ? 'confirm the pictures' : mode === 'director' ? 'type your idea' : 'write your story'}` : 'See the price first. Nothing is charged yet.'}
+              ? `$${(price.total / 100).toFixed(2)} · about ${Math.max(1, Math.round(price.seconds / 60))} min · ${price.scenes} scenes${price.parts > 1 ? ` in ${price.parts} parts` : ''} · voices${script ? '' : ' and AI Director'} included`
+              : !ready ? `Next: ${!named.length ? 'name a character' : hasPictures && !rights ? 'confirm the pictures' : mode === 'director' ? 'type your idea' : script ? (story.trim().length < 200 ? 'paste your script' : 'let the AI Director read it') : 'write your story'}` : 'See the price first. Nothing is charged yet.'}
           </span>
         </div>
         {price.step === 'ready' ? (
