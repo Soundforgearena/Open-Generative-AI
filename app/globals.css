@@ -136,103 +136,306 @@ button {
   padding-inline: clamp(16px, 4vw, 48px);
 }
 
+/* Site header. Wide screens: one row with Create and Account dropdowns.
+   Below 1024px: logo, menu button, and the same links in a grouped panel. */
 .cinex-header {
   position: relative;
-  z-index: 3;
-  padding-top: 22px;
-  padding-bottom: 22px;
+  z-index: 40;
+  min-height: 76px;
+  padding-top: max(14px, env(safe-area-inset-top));
+  padding-bottom: 14px;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 32px;
+}
+
+.cinex-home-mark {
+  flex: none;
+  gap: 10px;
+  pointer-events: auto;
+  color: #fff;
+  text-decoration: none;
+}
+
+.cinex-home-mark img {
+  width: 36px;
+  height: 36px;
+  object-fit: contain;
+  border-radius: 8px;
+}
+
+.cinex-wordmark {
+  font-family: 'Montserrat', sans-serif;
+  font-size: 1.06rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.cinex-wordmark span {
+  color: var(--cinex-gold);
+}
+
+.cinex-nav {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cinex-nav a,
+.cinex-nav button,
+.cinex-nav-auth-loading {
+  min-height: 44px;
+  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 0;
+  border-radius: 8px;
+  appearance: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.84);
+  font: 500 0.94rem/1.2 'DM Sans', Arial, sans-serif;
+  text-align: left;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: color 160ms ease, background-color 160ms ease;
+}
+
+.cinex-nav a:hover,
+.cinex-nav button:hover,
+.cinex-nav-group.is-open > .cinex-nav-trigger {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.cinex-nav [aria-current='page'],
+.cinex-nav .cinex-nav-trigger.is-current {
+  color: var(--cinex-gold-light);
+}
+
+.cinex-nav a:focus-visible,
+.cinex-nav button:focus-visible,
+.cinex-menu-toggle:focus-visible {
+  outline: 2px solid var(--cinex-gold-light);
+  outline-offset: 2px;
+}
+
+.cinex-nav-auth-loading {
+  visibility: hidden;
+}
+
+.cinex-nav-soon span {
+  padding: 2px 6px;
+  border-radius: 99px;
+  color: var(--cinex-gold-light);
+  background: rgba(246, 181, 75, 0.16);
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.cinex-nav a.cinex-nav-signin {
+  color: #17100a;
+  background: var(--cinex-gold);
+  font-weight: 700;
+}
+
+.cinex-nav a.cinex-nav-signin:hover {
+  background: var(--cinex-gold-light);
+}
+
+.cinex-nav .cinex-nav-email {
+  overflow: hidden;
+  color: var(--cinex-muted);
+  font-size: 0.84rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .cinex-menu-toggle {
   display: none;
-  width: 44px;
-  height: 44px;
-  padding: 10px;
-  border: 1px solid rgba(255, 224, 161, 0.55);
-  border-radius: 7px;
-  cursor: pointer;
-  pointer-events: auto;
-  color: var(--cinex-text);
-  background: rgba(7, 10, 16, 0.86);
 }
 
-.cinex-menu-toggle span {
-  display: block;
-  height: 2px;
-  margin: 4px 0;
-  background: currentColor;
+@media (min-width: 1024px) {
+  .cinex-nav-group {
+    position: relative;
+  }
+
+  .cinex-nav-heading {
+    display: none;
+  }
+
+  .cinex-nav-chevron {
+    transition: transform 160ms ease;
+  }
+
+  .cinex-nav-group.is-open .cinex-nav-chevron {
+    transform: rotate(180deg);
+  }
+
+  .cinex-nav-panel {
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 0;
+    min-width: 232px;
+    padding: 6px;
+    display: none;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 12px;
+    background: #0e1118;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.6);
+  }
+
+  .cinex-nav-group.is-open .cinex-nav-panel {
+    display: grid;
+  }
+
+  .cinex-nav .cinex-nav-panel a,
+  .cinex-nav .cinex-nav-panel button {
+    width: 100%;
+  }
+
+  .cinex-nav-account,
+  .cinex-nav-signin,
+  .cinex-nav-auth-loading {
+    margin-left: auto;
+  }
+
+  .cinex-nav-account > .cinex-nav-trigger {
+    border: 1px solid rgba(255, 255, 255, 0.2);
+  }
+
+  .cinex-nav-account .cinex-nav-panel {
+    right: 0;
+    left: auto;
+    max-width: 280px;
+  }
+
+  .cinex-nav .cinex-nav-email {
+    margin-bottom: 6px;
+    padding: 8px 14px 12px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  }
 }
 
-.cinex-home-mark {
-  display: inline-flex;
-  width: 32px;
-  height: 32px;
-  pointer-events: auto;
-  border-radius: 8px;
-  transition: filter 160ms ease, transform 160ms ease;
+@media (max-width: 1023px) {
+  .cinex-header {
+    min-height: 64px;
+    padding-top: max(10px, env(safe-area-inset-top));
+    padding-bottom: 10px;
+  }
+
+  .cinex-menu-toggle {
+    position: relative;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    display: block;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    border-radius: 10px;
+    color: #fff;
+    background: rgba(7, 10, 16, 0.86);
+    cursor: pointer;
+    pointer-events: auto;
+  }
+
+  .cinex-menu-toggle span {
+    position: absolute;
+    top: 20px;
+    left: 12px;
+    width: 18px;
+    height: 2px;
+    border-radius: 2px;
+    background: currentColor;
+    transition: transform 180ms ease, opacity 120ms ease;
+  }
+
+  .cinex-menu-toggle span:first-child { transform: translateY(-6px); }
+  .cinex-menu-toggle span:last-child { transform: translateY(6px); }
+  .cinex-menu-toggle.is-open span:first-child { transform: rotate(45deg); }
+  .cinex-menu-toggle.is-open span:nth-child(2) { opacity: 0; }
+  .cinex-menu-toggle.is-open span:last-child { transform: rotate(-45deg); }
+
+  .cinex-nav {
+    position: absolute;
+    top: 100%;
+    right: max(clamp(16px, 4vw, 48px), env(safe-area-inset-right));
+    left: max(clamp(16px, 4vw, 48px), env(safe-area-inset-left));
+    max-height: calc(100vh - 80px);
+    max-height: calc(100dvh - 80px);
+    padding: 8px;
+    display: none;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 14px;
+    background: #0e1118;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7);
+  }
+
+  .cinex-nav.is-open {
+    display: grid;
+    gap: 0;
+  }
+
+  .cinex-nav a,
+  .cinex-nav .cinex-nav-action {
+    width: 100%;
+    min-height: 48px;
+    font-size: 1rem;
+  }
+
+  .cinex-nav .cinex-nav-trigger,
+  .cinex-nav-auth-loading {
+    display: none;
+  }
+
+  .cinex-nav-heading {
+    padding: 10px 14px 4px;
+    display: block;
+    color: var(--cinex-gold);
+    font-size: 0.84rem;
+    font-weight: 700;
+  }
+
+  .cinex-nav-group:first-child {
+    margin-bottom: 8px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  }
+
+  .cinex-nav-account {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid rgba(255, 255, 255, 0.12);
+  }
+
+  .cinex-nav .cinex-nav-email {
+    padding: 0 14px 6px;
+    display: block;
+  }
+
+  .cinex-nav a.cinex-nav-signin {
+    margin-top: 8px;
+    justify-content: center;
+  }
 }
 
-.cinex-home-mark img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  border-radius: inherit;
+@media (min-width: 600px) and (max-width: 1023px) {
+  .cinex-nav {
+    left: auto;
+    width: 340px;
+  }
 }
 
-.cinex-home-mark:hover,
-.cinex-home-mark:focus-visible {
-  filter: drop-shadow(0 0 8px rgba(245, 178, 68, 0.7));
-  transform: translateY(-1px);
-}
-
-.cinex-nav {
-  display: flex;
-  align-items: center;
-  gap: 24px;
-  margin-left: auto;
-}
-
-.cinex-nav a {
-  cursor: pointer;
-  pointer-events: auto;
-  color: rgba(255, 255, 255, 0.86);
-  text-decoration: none;
-  font-size: 0.84rem;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  transition: color 160ms ease;
-}
-
-.cinex-nav-action,
-.cinex-nav-auth-loading {
-  appearance: none;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  letter-spacing: inherit;
-  text-transform: inherit;
-}
-
-.cinex-nav-action {
-  cursor: pointer;
-}
-
-.cinex-nav-action:hover,
-.cinex-nav-action:focus-visible {
-  color: var(--cinex-gold-light);
-}
-
-.cinex-nav-auth-loading {
-  opacity: 0.55;
-}
-
-.cinex-nav a:hover,
-.cinex-nav a:focus-visible {
-  color: var(--cinex-gold-light);
+@media (prefers-reduced-motion: reduce) {
+  .cinex-nav-chevron,
+  .cinex-menu-toggle span { transition: none; }
 }
 
 .cinex-hero {
@@ -342,8 +545,7 @@ button {
 }
 
 .cinex-primary-cta:focus-visible,
-.cinex-action-card:focus-visible,
-.cinex-nav a:focus-visible {
+.cinex-action-card:focus-visible {
   outline: 3px solid #fff;
   outline-offset: 4px;
 }
@@ -2115,50 +2317,6 @@ button {
 }
 
 @media (max-width: 1023px) {
-  .cinex-header {
-    flex-wrap: wrap;
-    padding-top: max(16px, env(safe-area-inset-top));
-    padding-bottom: 16px;
-  }
-
-  .cinex-menu-toggle {
-    display: block;
-    order: 2;
-  }
-
-  .cinex-nav {
-    width: 100%;
-    order: 3;
-    margin: 12px 0 0;
-    padding: 0;
-    display: none;
-    gap: 0;
-    border: 1px solid rgba(255, 205, 113, 0.34);
-    border-radius: 8px;
-    overflow: hidden;
-    background: rgba(7, 10, 16, 0.98);
-  }
-
-  .cinex-nav.is-open {
-    display: grid;
-  }
-
-  .cinex-nav a,
-  .cinex-nav-action,
-  .cinex-nav-auth-loading {
-    min-height: 48px;
-    display: flex;
-    align-items: center;
-    padding: 12px 16px;
-    border-bottom: 1px solid rgba(255, 205, 113, 0.18);
-    font-size: 1rem;
-    text-align: left;
-  }
-
-  .cinex-nav > :last-child {
-    border-bottom: 0;
-  }
-
   .cinex-hero-art {
     background-position: center, center center;
   }
@@ -2335,17 +2493,6 @@ button {
   .cinex-writing-bubble,
   .cinex-writing-dots {
     animation: none;
-  }
-}
-
-@media (max-width: 520px) {
-  .cinex-nav {
-    width: 100%;
-    justify-content: space-between;
-  }
-
-  .cinex-nav a {
-    font-size: clamp(0.68rem, 3vw, 0.84rem);
   }
 }
 
@@ -2537,11 +2684,6 @@ button {
 }
 
 /* ------------------------------------------------- admin, uploads, pricing */
-
-.cinex-nav-admin {
-  color: var(--cinex-gold);
-  font-weight: 600;
-}
 
 .cinex-admin-page {
   min-height: 100vh;
@@ -3426,12 +3568,10 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .cinex-home-mark, .cinex-route-home, .cinex-route-secondary-link, .cinex-maintenance-link {
   min-height: 44px; min-width: 44px; display: inline-flex; align-items: center;
 }
-.cinex-nav a { font-size: max(14px, 1em); }
 .cinex-action-text small, .cinex-template-card span { font-size: max(13px, 1em); }
 .cinex-admin-table { display: block; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
 @media (max-width: 640px) { .cinex-admin-table th, .cinex-admin-table td { white-space: nowrap; } }
 .cinex-legal-back { min-height: 44px; display: inline-flex; align-items: center; }
-.cinex-nav a { min-height: 44px; display: inline-flex; align-items: center; }
 
 .cinex-readiness-note { font-size: 13px; opacity: .75; margin: 8px 0 0; }
 .cinex-readiness-result { margin-top: 12px; padding: 14px 16px; border-radius: 12px; border: 1px solid rgba(255,255,255,.14); display: grid; gap: 6px; font-size: 14px; overflow-wrap: anywhere; }
@@ -3467,10 +3607,6 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .cinex-payment-confirm { display: grid; gap: 0.5rem; min-width: min(100%, 280px); }
 .cinex-payment-confirm input { min-height: 44px; padding: 0 0.75rem; border-radius: 10px; border: 1px solid rgba(255,255,255,0.2); background: rgba(0,0,0,0.3); color: inherit; font-size: 16px; letter-spacing: 0.1em; }
 .cinex-sandbox-banner { margin: 0 0 0.75rem; padding: 0.6rem 0.8rem; border-radius: 10px; background: rgba(250, 204, 21, 0.12); border: 1px solid rgba(250, 204, 21, 0.4); color: #fde68a; font-size: 0.9rem; }
-
-/* "Premieres · Soon" nav link */
-.cinex-nav a.cinex-nav-soon { display: inline-flex; align-items: center; gap: 6px; }
-.cinex-nav a.cinex-nav-soon span { padding: 2px 6px; border-radius: 99px; background: linear-gradient(90deg, #ff6a3d, #f4a63a); color: #1a0f05; font-size: 11px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; line-height: 1.3; }
 
 /* Partner payout setup (/payouts and the super admin partner cards) */
 .cinex-payout-setup { display: grid; gap: 16px; margin: 24px 0; padding: 22px; border-radius: 18px; border: 1px solid rgba(255,255,255,.1); background: rgba(12,12,16,.72); max-width: 640px; }
@@ -3642,16 +3778,6 @@ img, video, canvas, iframe { max-width: 100%; }
 @media (hover: none) and (pointer: coarse) {
   input, textarea, select { font-size: 16px !important; }
 }
-
-/* Mobile menu: every row spans the full width so the dividers run edge to edge. */
-@media (max-width: 1023px) {
-  .cinex-nav.is-open > a,
-  .cinex-nav.is-open > button,
-  .cinex-nav.is-open > span { display: flex; width: 100%; box-sizing: border-box; }
-  .cinex-nav.is-open { grid-template-columns: 1fr; justify-content: stretch; }
-  .cinex-nav .cinex-nav-group { padding: 10px 16px 4px; font-size: 0.72rem; letter-spacing: 0.12em; text-transform: uppercase; color: rgba(255, 205, 113, 0.75); border-bottom: 0; min-height: 0; }
-}
-@media (min-width: 1024px) { .cinex-nav .cinex-nav-group { display: none; } }
 
 /* Text boxes grow to fit what is typed (TextBoxHelper), then scroll. */
 textarea { resize: vertical; overflow-wrap: anywhere; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
