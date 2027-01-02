@@ -112,3 +112,32 @@ test('a name on a screen is not in the room, "he" is the last one named, title c
   assert.ok(/surveillance image of Kato\. On screen: Dr\. Damba Kiros\./.test(text));
   assert.ok(/Title card on black: RIFTWARD\.$/m.test(text) || !/RIFTWARD\. On screen/.test(text));
 });
+
+test('a new place is a cut: nobody from the last place is carried into the next shot', async () => {
+  const { normalizeTreatment, planFromTreatment } = await import('../lib/maestro/treatment.js');
+  const { partsPlan, studioVoicedEpisodePlan } = await import('../lib/maestro/studio-handoff.js');
+  const { sceneRows } = await import('../lib/director/plan-rows.js');
+  const t = normalizeTreatment({
+    title: 'Cut test', genre: 'scifi', episode_minutes: 1,
+    cast: [{ name: 'Kato Nsubuga', role: 'hero', appearance: 'locs' }, { name: 'Dr. Damba Kiros', role: 'villain', appearance: 'grey beard' }],
+    episode: { number: 1, title: 'One', scenes: [
+      { heading: 'EXT. PLATFORM, NIGHT', location: 'Platform', summary: 'a', purpose: 'hook', beats: [
+        { kind: 'action', text: 'Kato lands on the platform.' },
+        { kind: 'line', speaker: 'Kato Nsubuga', text: 'Not a superhero.', emotion: 'sarcastic' },
+      ] },
+      { heading: 'INT. LAB, NIGHT', location: 'Lab', summary: 'b', purpose: 'setup', beats: [
+        { kind: 'action', text: 'Damba stands before a machine.' },
+        { kind: 'line', speaker: 'Dr. Damba Kiros', text: 'Perhaps liberation was the mistake.', emotion: 'smug' },
+      ] },
+    ] },
+  });
+  const v = studioVoicedEpisodePlan(partsPlan(planFromTreatment(t)), 1);
+  const flows = v.plan.scenes.map((s) => s.flow);
+  assert.equal(flows[0], 'cut');
+  const firstLab = v.plan.scenes.findIndex((s) => /Lab/.test(s.prompt));
+  assert.ok(firstLab > 0);
+  assert.equal(flows[firstLab], 'cut');
+  assert.ok(flows.slice(1, firstLab).every((f) => f === 'continue'));
+  const rows = sceneRows(v.plan, 'p', 'episode');
+  assert.match(rows[firstLab].shot_direction, /"flow":"cut"/);
+});
