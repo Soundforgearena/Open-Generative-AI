@@ -16,6 +16,8 @@ import {
   safeError,
 } from '../../../../lib/cinexvideo-server';
 import { RenderBusyError, RenderDiskError, renderFinishedVideo, renderQueueState, safeFileName } from '../../../../lib/exports/render-video.js';
+import { lyricSignature, lyricVideoReady } from '../../../../lib/exports/lyric-overlay.js';
+import { projectLyrics } from '../../../../lib/music/lyric-video.js';
 import { rateLimit } from '../../../../lib/rate-limit';
 import { chooseTakes } from '../../../../lib/exports/choose-takes.js';
 import { parseShotDirection } from '../../../../lib/studio/studio-model.js';
@@ -60,7 +62,7 @@ export async function POST(request) {
   const limited = rateLimit(`${quoteOnly ? 'export-quote' : 'export-render'}:${user.id}`, quoteOnly ? { limit: 60, windowMs: 60_000 } : { limit: 4, windowMs: 60_000 });
   if (limited) return limited;
 
-  const project = body.project_id ? await selectOne('projects', { id: `eq.${body.project_id}` }, 'id,owner_id,title,lane,final_cut') : null;
+  const project = body.project_id ? await selectOne('projects', { id: `eq.${body.project_id}` }, 'id,owner_id,title,lane,final_cut,visual_identity,director_plan') : null;
   if (!canWrite(project, { user })) return safeError('Project not found.', 404);
 
   const scenes = await selectRows('scenes', { project_id: `eq.${project.id}`, order: 'position.asc' }, 'id,position,title,status,duration_seconds,start_ms,end_ms,lip_sync,shot_direction');
@@ -181,8 +183,11 @@ export async function POST(request) {
     }
   }
 
-  const audio = await selectRows('project_assets', { project_id: `eq.${project.id}`, kind: 'eq.audio', order: 'created_at.desc', limit: '1' }, 'storage_path');
+  const audio = await selectRows('project_assets', { project_id: `eq.${project.id}`, kind: 'eq.audio', order: 'created_at.desc', limit: '1' }, 'id,storage_path');
   const soundtrackUrl = !single && audio[0]?.storage_path ? await createSignedDownloadUrl(BUCKET, audio[0].storage_path, 3600) : null;
+
+  // Lyrics on screen (music videos): free, drawn on this server.
+  const lyrics = !single && lyricVideoReady() ? projectLyrics(project, audio[0]?.id) : null;
 
   let rendered;
   try {
@@ -190,7 +195,7 @@ export async function POST(request) {
     const readable = takes.map((t) => ({ ...t, url: resolveMedia(t.url, { expiresIn: PROVIDER_TTL_SECONDS }) }));
     // Episodes keep each scene's own sound (dialogue) and duck the music under
     // it; music videos use the song as the whole soundtrack.
-    rendered = await renderFinishedVideo({ takes: readable, soundtrackUrl, watermark: !clean, audioMix: project.lane === 'music_video' ? 'replace' : 'duck', intensities: takes.map((t) => parseShotDirection(scenes.find((sc) => sc.id === t.scene_id)?.shot_direction).intensity), editorPass: !single, dissolve: project.lane !== 'music_video' });
+    rendered = await renderFinishedVideo({ takes: readable, soundtrackUrl, watermark: !clean, audioMix: project.lane === 'music_video' ? 'replace' : 'duck', intensities: takes.map((t) => parseShotDirection(scenes.find((sc) => sc.id === t.scene_id)?.shot_direction).intensity), editorPass: !single, dissolve: project.lane !== 'music_video', lyrics });
   } catch (err) {
     if (reservation) {
       const released = await callRpc('release_reservation_v2', { p_reservation_id: reservation.id, p_reason: 'export_failed' });
@@ -216,7 +221,7 @@ export async function POST(request) {
 
   // Keep this video as the project's Final cut (one file per project, replaced
   // by the next download) while it streams to the user.
-  const cut = cutFingerprint(takes);
+  const cut = cutFingerprint(takes, rendered.lyricsDrawn ? lyricSignature(project, audio[0]?.id) : null);
   const saving = !single && storageOn() && shouldReplaceFinal(project.final_cut, { clean, cut })
     ? saveFinalCut({ file: rendered.file, size: rendered.size, ownerId: project.owner_id, projectId: project.id, clean, cut, seconds: rendered.duration, width: rendered.width, height: rendered.height })
       .then(async (saved) => {
@@ -248,6 +253,7 @@ export async function POST(request) {
       'Content-Disposition': `attachment; filename="${name.replace(/[^\x20-\x7e]/g, '_').replace(/"/g, "'")}"; filename*=UTF-8''${encodeURIComponent(name)}`,
       'Cache-Control': 'private, no-store',
       'X-Credits-Charged': String(credits),
+      ...(lyrics ? { 'X-Lyrics': rendered.lyricsDrawn ? lyrics.style : 'failed' } : {}),
       'X-Watermarked': clean ? 'false' : 'true',
     },
   });

@@ -9,6 +9,7 @@ import FacesPanel, { isFace } from './FacesPanel';
 import { runSummary } from '@/lib/studio/run-summary';
 import { flowsOn, handoffStale, isHandoff } from '@/lib/continuity/handoff-rules';
 import SongSync from './SongSync';
+import LyricStyle from './LyricStyle';
 import { LIP_SYNC_ESTIMATE_MS, STILL_ESTIMATE_MS, VIDEO_ESTIMATE_MS, batchProgress, runEstimate, sceneProgress } from '@/lib/studio/batch-progress';
 import { clearRun, loadRun, newRun, runKey, saveRun } from '@/lib/studio/saved-run';
 import StudioTour, { SHORTCUTS, TOUR_KEY } from './StudioTour';
@@ -126,6 +127,7 @@ function baseTake(s) {
 }
 
 // Text fields a person edits; used to merge a scene changed on another device.
+const LYRICS_FAILED = 'The lyrics could not be added this time, so this video is without them. Nothing is lost: make the video again to add them.';
 const STALE_FIELDS = ['title', 'purpose', 'prompt', 'shot_direction', 'lyric_text', 'vocalist'];
 
 /**
@@ -399,6 +401,7 @@ function StudioWorkspace() {
       has_lyrics: Boolean(result.project.has_lyrics),
       final_cut: result.project.final_cut || null,
       lock: result.project.lock || null,
+      lyric_video: result.project.lyric_video || null,
     });
     setAspect(result.project.visual_identity?.aspect_ratio || '16:9');
     setScenes(mapped);
@@ -1005,6 +1008,7 @@ function StudioWorkspace() {
       if (!isCurrent()) return;
       if (watchUrl.current) URL.revokeObjectURL(watchUrl.current);
       watchUrl.current = URL.createObjectURL(file.blob);
+      if (file.lyricsFailed) setToast(LYRICS_FAILED);
       setWatch({ phase: 'ready', url: watchUrl.current });
       refreshFinalCut().catch(() => {});
     } catch (error) {
@@ -1855,6 +1859,25 @@ function StudioWorkspace() {
     }
   }
 
+  /** Animated lyrics: saved on the project, so every device and download agree. */
+  async function chooseLyricStyle(lyricStyle) {
+    const isCurrent = guardRef.current.capture();
+    const before = project.visual_identity?.lyric_style || 'off';
+    const show = (v) => setProject((p) => (p ? { ...p, visual_identity: { ...p.visual_identity, lyric_style: v } } : p));
+    show(lyricStyle);
+    try {
+      await updateProject(project.id, { visual_identity: { lyric_style: lyricStyle } });
+      if (isCurrent()) await refreshFinalCut(); // the saved video may now be out of date
+    } catch (error) {
+      if (!isCurrent()) return;
+      show(before);
+      setToast(error.message || 'The lyric style could not be saved. Please try again.');
+    }
+  }
+  const lyricPicker = project?.lyric_video?.available
+    ? <LyricStyle value={project.visual_identity?.lyric_style} timed={project.lyric_video.timed} disabled={readOnly} onChange={chooseLyricStyle} />
+    : null;
+
   const openExport = () => openExportFor(null);
   /** Download one episode scene on its own (free with watermark, paid without). */
   const openSceneExport = (s) => openExportFor({ id: s.id, label: `Scene ${scenes.findIndex((x) => x.id === s.id) + 1}` });
@@ -1947,6 +1970,7 @@ function StudioWorkspace() {
       });
       if (!isCurrent()) return;
       renderedFile.current = file;
+      if (file.lyricsFailed) setToast(LYRICS_FAILED);
       setExportState((st) => ({ ...st, result: file }));
       if (file.credits) getAccount().then((account) => { if (isCurrent()) setCredits(Number(account.credits ?? 0)); }).catch(() => {});
       await deliver(file, keys, isCurrent);
@@ -2142,7 +2166,7 @@ function StudioWorkspace() {
       ? (finishStep === 'lock'
         ? { title: 'Step 1 of 3 · Lock in your scenes', body: `Every scene is made. Lock them in so the finished video uses the newest take of all ${scenes.length} scenes in your timeline${project?.lock?.unlocked?.length ? ` (${project.lock.unlocked.length} not locked yet)` : ''}. It's free.`, primary: [locking ? 'Locking in...' : 'Lock in all scenes', lockAll], extra: redoThis }
         : finishStep === 'watch'
-          ? { title: 'Step 2 of 3 · Watch your video', body: `All ${scenes.length} scenes are locked in. Watch it from start to finish, then download it.`, primary: ['Watch my video', () => watchFull()], secondary: ['Rebuild with latest scenes', rebuildVideo], extra: redoThis }
+          ? { title: 'Step 2 of 3 · Watch your video', body: `All ${scenes.length} scenes are locked in. Watch it from start to finish, then download it.${project?.lyric_video?.available && project.lyric_video.timed && !(project.visual_identity?.lyric_style && project.visual_identity.lyric_style !== 'off') ? ' Want the lyrics on screen? Pick a style in Song Sync first.' : ''}`, primary: ['Watch my video', () => watchFull()], secondary: ['Rebuild with latest scenes', rebuildVideo], extra: redoThis }
           : { title: 'Step 3 of 3 · Download your video', body: `All ${scenes.length} scenes are locked in and you've watched this cut. Download it to your device.`, primary: [exportBusy ? 'Rendering...' : 'Download my video', openExport], secondary: ['Rebuild with latest scenes', rebuildVideo], extra: redoThis })
       : { title: `Scene ${index + 1} is done`, body: `${scenesDone} of ${scenes.length} scenes are made.${project?.lane !== 'music_video' ? ' This scene is paid for: refreshing or coming back never charges again.' : ''} Keep going with the next one.`, primary: nextUnmade ? ['Go to the next scene', () => selectScene(nextUnmade.id)] : null, secondary: ['Watch this scene', togglePlay], extra: redoThis },
     none: { title: 'Add a scene to begin', body: 'Your video is made of short scenes.', primary: ['Add a scene', () => addScene({})] },
@@ -2459,7 +2483,7 @@ function StudioWorkspace() {
             <div className="sx-inspector-body">
               {project.lane === 'music_video' && (
                 <Section icon={Icon.Wave} title="Song Sync" open={open.sync} onToggle={() => setOpen((o) => ({ ...o, sync: !o.sync }))}>
-                  <SongSync project={project} audioAsset={audioAsset} demo={demoModeEnabled}
+                  <SongSync lyricPicker={lyricPicker} project={project} audioAsset={audioAsset} demo={demoModeEnabled}
                     onRefresh={() => refreshProject(selectedIdRef.current)}
                     onToast={setToast}
                     onCharged={(n) => setCredits((c) => (c === null ? c : Math.max(0, c - n)))}
@@ -3097,6 +3121,8 @@ function StudioWorkspace() {
                   )}
                 </div>
 
+                {!exportState.scene && lyricPicker}
+
                 <p className="sx-menu-heading">2 · Choose your version</p>
                 <div className="sx-export-options">
                   <button type="button" className="sx-export-option" disabled={!exportState.free?.ready} onClick={() => runExport(false)}>
@@ -3118,7 +3144,7 @@ function StudioWorkspace() {
                   ? <p className="sx-hint">Full HD MP4 of this scene exactly as made, with its own sound. It starts on the last frame of the scene before it and ends on the first frame of the next, so scenes posted one by one play on seamlessly. With the watermark it&apos;s free. Without it, a scene costs 20 credits, never more in total than the whole episode, and nothing if you already bought this episode without the watermark. Credits are charged only when it&apos;s ready, and downloading the same take again within 7 days is free.</p>
                   : <>
                     <p className="sx-hint">Full HD MP4 (1080p), with your uploaded track as the soundtrack. Credits are charged only when the video is ready, and downloading the same cut again within 7 days is free. Your latest video is kept below as this project&apos;s Final cut; each new download replaces it.</p>
-                    {finalCutStale && <p className="sx-hint sx-finalcut-wait">Some scenes have new videos since this Final cut was saved. Download again to get the new version.</p>}
+                    {finalCutStale && <p className="sx-hint sx-finalcut-wait">Your scenes or lyrics have changed since this Final cut was saved. Download again to get the new version.</p>}
                     <FinalCutCard finalCut={project?.final_cut} />
                   </>}
               </>
@@ -3127,7 +3153,7 @@ function StudioWorkspace() {
               <div className="sx-export-progress" role="status" aria-live="polite">
                 <div className="sx-export-bar"><span style={{ width: exportState.phase === 'downloading' ? `${Math.round(exportState.progress * 100)}%` : undefined }} className={exportState.phase === 'rendering' ? 'is-indeterminate' : ''} /></div>
                 <strong>{exportState.phase === 'rendering' ? 'Rendering your video...' : `Receiving your video... ${Math.round(exportState.progress * 100)}%`}</strong>
-                <span className="sx-hint">{exportState.phase === 'rendering' ? 'Joining your scenes, adding your soundtrack and finishing the picture. This usually takes under a minute. Keep this tab open.' : 'Almost there.'}</span>
+                <span className="sx-hint">{exportState.phase === 'rendering' ? 'Joining your scenes, adding your soundtrack and finishing the picture. This usually takes under a minute, or a few minutes with lyrics on screen. Keep this tab open.' : 'Almost there.'}</span>
               </div>
             )}
             {(exportState.phase === 'delivering' || exportState.phase === 'done') && (

@@ -61,7 +61,7 @@ function castSummary(cast) {
 
 const MAX_SINGERS = 4;
 
-export default function SongSync({ project, audioAsset, demo = false, onRefresh, onToast, onCharged, onUpload, onAddFace, faces = [] }) {
+export default function SongSync({ project, audioAsset, demo = false, onRefresh, onToast, onCharged, onUpload, onAddFace, faces = [], lyricPicker = null }) {
   const music = project?.music || null;
   const [info, setInfo] = useState(null);
   const [busy, setBusy] = useState('');
@@ -502,6 +502,7 @@ export default function SongSync({ project, audioAsset, demo = false, onRefresh,
               {tier === 'best' && <p className="sx-hint">Best quality makes every shot in 1080p, whatever is picked above.</p>}
             </>
           )}
+          {step !== 'review' && lyricPicker}
           <div className="sx-sync-actions">
             <button type="button" className={`sx-btn ${step === 'review' ? 'sx-btn-gold' : 'sx-btn-ghost'}`} onClick={() => openReview()}>Review timing</button>
             {step !== 'review' && (

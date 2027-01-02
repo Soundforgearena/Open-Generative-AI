@@ -1,0 +1,13 @@
+{
+  "name": "cinexvideo-lyrics-renderer",
+  "description": "HyperFrames and the lyric fonts, installed apart from the app (see Dockerfile)",
+  "private": true,
+  "license": "MIT",
+  "engines": { "node": ">=22.19" },
+  "dependencies": {
+    "@fontsource/anton": "6.0.3",
+    "@fontsource/cormorant-garamond": "6.0.3",
+    "@fontsource/montserrat": "6.0.2",
+    "hyperframes": "0.10.86"
+  }
+}

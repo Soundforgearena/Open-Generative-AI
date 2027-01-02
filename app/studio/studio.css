@@ -753,3 +753,17 @@
 .sx-asset-text .sx-link-btn { display: block; margin-top: 2px; text-align: left; }
 .sx-watch { width: min(960px, 94vw); }
 .sx-watch-video { width: 100%; max-height: 70vh; border-radius: 10px; background: #000; margin: 8px 0; }
+
+/* -------------------------------------------------------- lyrics on screen */
+.sx-lyric-styles { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 8px; }
+.sx-lyric-styles legend { padding: 0 0 8px; font-size: 12px; color: var(--sx-muted); }
+.sx-lyric-styles legend em { margin-left: 6px; font-style: normal; color: #e7b75f; }
+.sx-lyric-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.sx-export .sx-lyric-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.sx-lyric-style { display: grid; gap: 5px; padding: 5px 5px 7px; border-radius: 8px; background: var(--sx-panel-2); border: 1px solid var(--sx-line-2) !important; text-align: center; font-size: 12px; color: var(--sx-text); cursor: pointer; }
+.sx-lyric-style:hover { border-color: #5a4724 !important; }
+.sx-lyric-style[aria-pressed='true'] { border-color: #e7b75f !important; box-shadow: 0 0 0 1px #e7b75f; }
+.sx-lyric-styles:disabled .sx-lyric-style { opacity: .5; cursor: default; }
+.sx-lyric-style img, .sx-lyric-none { width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 5px; display: block; }
+.sx-lyric-none { display: grid; place-items: center; background: #0b0c0f; color: var(--sx-dim); font-size: 11px; }
+@media (max-width: 640px) { .sx-export .sx-lyric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
