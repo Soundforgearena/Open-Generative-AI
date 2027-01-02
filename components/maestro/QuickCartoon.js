@@ -27,7 +27,7 @@ const STUDIO_ON = process.env.NEXT_PUBLIC_CINEX_MAESTRO_STUDIO === 'on';
 const DIRECTOR_ON = process.env.NEXT_PUBLIC_CINEX_MAESTRO_DIRECTOR === 'on';
 const MAX_CAST = 10;
 const MAX_PICTURES = 3;
-const LENGTHS = [[30, '30 seconds'], [60, '1 minute'], [90, '1.5 minutes']];
+const LENGTHS = [[60, '1 minute'], [90, '1.5 minutes'], [120, '2 minutes']];
 
 const emptyMember = () => ({ name: '', role: '', gender: '', voice: '', looks: '', pictures: [], design: { step: 'idle' } });
 
@@ -59,7 +59,7 @@ export default function QuickCartoon({ memory, onPlan }) {
   const [mode, setMode] = useState(DIRECTOR_ON ? 'director' : 'write');
   const [story, setStory] = useState('');
   const [episodes, setEpisodes] = useState(1);
-  const [seconds, setSeconds] = useState(60);
+  const [seconds, setSeconds] = useState(90);
   const [tier, setTier] = useState('standard');
   const [aspect, setAspect] = useState('16:9');
   const [price, setPrice] = useState({ step: 'idle' });
