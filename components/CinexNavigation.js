@@ -197,7 +197,7 @@ export default function CinexNavigation({ showFeatures = false }) {
         >
           <Link {...linkProps('/create')}>Make a video</Link>
           <Link {...linkProps('/music-video')}>Make a music video</Link>
-          {MAESTRO_ON && <Link {...linkProps('/maestro')}>Make an anime cartoon</Link>}
+          {MAESTRO_ON && <Link {...linkProps('/maestro')}>Anime studio</Link>}
         </NavGroup>
         {authReady && user && (
           <>

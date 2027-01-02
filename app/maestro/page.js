@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { Suspense } from 'react';
 import CinexRoutePage from '@/components/CinexRoutePage';
 import MaestroStudio from '@/components/maestro/MaestroStudio';
 import './maestro.css';
@@ -13,10 +14,10 @@ export default function MaestroPage() {
   return (
     <CinexRoutePage
       eyebrow="Maestro"
-      title="Make your anime cartoon"
-      description="Add your characters, say what happens, press Make. You see the price first."
+      title="Maestro anime studio"
+      description="Pick how you want to start. You can switch any time."
     >
-      {enabled ? <MaestroStudio /> : <p className="cinex-demo-indicator">Maestro is not open yet.</p>}
+      {enabled ? <Suspense fallback={null}><MaestroStudio /></Suspense> : <p className="cinex-demo-indicator">Maestro is not open yet.</p>}
       <Link href="/create" className="cinex-route-secondary-link">Make an AI video instead</Link>
     </CinexRoutePage>
   );

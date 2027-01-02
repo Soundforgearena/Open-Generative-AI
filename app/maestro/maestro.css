@@ -123,3 +123,25 @@
 .maestro-tabs button.is-primary { background: #f3a712; color: #1d1a2b; border-color: #f3a712; font-weight: 800; }
 .maestro-advanced summary { font-size: 0.95rem; opacity: 0.9; }
 .qc textarea { min-height: 7.5rem; }
+
+/* Two paths: anime cartoon (AI video) and Showrunner (free planning). */
+.mp-choose { display: grid; gap: 12px; }
+.mp-card { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; padding: 16px; border-radius: 16px; border: 1px solid rgba(255, 205, 113, 0.35); background: rgba(8, 10, 18, 0.85); color: #fff; cursor: pointer; font: inherit; }
+.mp-card.is-main { border: 2px solid #f3a712; background: linear-gradient(135deg, rgba(243, 167, 18, 0.16), rgba(8, 10, 18, 0.9)); }
+.mp-card:hover, .mp-card:focus-visible { border-color: #f3a712; }
+.mp-icon { display: grid; place-items: center; width: 52px; height: 52px; flex: 0 0 auto; border-radius: 14px; background: rgba(243, 167, 18, 0.2); font-size: 26px; }
+.mp-text { flex: 1; display: grid; gap: 4px; min-width: 0; }
+.mp-text strong { font-size: 1.15rem; }
+.mp-text span { font-size: 0.95rem; color: #e6e0d4; line-height: 1.4; }
+.mp-text em { font-style: normal; font-size: 0.85rem; color: #f3c46a; line-height: 1.35; }
+.mp-go { font-size: 30px; color: #f3a712; }
+.mp-bar { display: flex; align-items: center; gap: 10px; padding: 10px 14px; margin-bottom: 12px; border-radius: 12px; background: rgba(255, 255, 255, 0.06); }
+.mp-bar strong { flex: 1; font-size: 1.05rem; }
+.mp-free { padding: 3px 10px; border-radius: 999px; background: #44bba4; color: #0b1f1a; font-size: 0.8rem; font-weight: 800; }
+.mp-switch { padding: 6px 12px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.3); background: none; color: inherit; cursor: pointer; font: inherit; font-size: 0.85rem; }
+.mp-why { margin: 0 0 12px; font-size: 0.92rem; line-height: 1.45; color: #e6e0d4; }
+.mp-steps button.is-video { border-color: #f3a712; color: #f3c46a; }
+.mp-steps button.is-video.is-active { background: #f3a712; color: #1d1a2b; }
+.mp-next { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 16px; }
+.mp-other { margin: 8px 0 0; font-size: 0.9rem; color: #d9d2c5; text-align: center; }
+.mp-other button { background: none; border: 0; padding: 0; color: #f3a712; font: inherit; text-decoration: underline; cursor: pointer; }
