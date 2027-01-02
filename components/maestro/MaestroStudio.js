@@ -5,6 +5,7 @@
 // browser: planning, the animation preview and voices (the browser's own
 // speech engine) cost nothing and call no AI provider.
 
+import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { planProduction, GENRES } from '@/lib/maestro/showrunner';
 import { buildBible, bibleSheetSvg, verifyContinuity } from '@/lib/maestro/production-bible';
@@ -30,17 +31,52 @@ const RADIO = { display: 'flex', alignItems: 'center', gap: 8, flexDirection: 'r
 
 const MEMORY_KEY = 'cinex.maestro.memory.v1';
 const DRAFT_KEY = 'cinex.maestro.draft.v1';
-// AI video comes first: it is what creators came to make. The Showrunner and
-// the other planning tools are second, for creators who want more control.
-const TABS = [
-  ['quick', 'Make my cartoon'],
-  ['zero', '🎬 AI video episode'],
-  ['showrunner', 'Showrunner'],
-  ['characters', 'Character Studio'],
-  ['bible', 'Production Bible'],
-  ['toon', 'Storyboard preview'],
+// Two separate paths. The anime path is just "Make my cartoon". The
+// Showrunner path holds the planning tools; its last step hands the plan to
+// AI video.
+const SERIES_TABS = [
+  ['showrunner', '1 · Plan the series'],
+  ['characters', '2 · Design characters'],
+  ['bible', '3 · Production Bible'],
+  ['toon', '4 · Free storyboard'],
+  ['zero', '5 · Make it as AI video'],
   ['academy', 'Academy'],
 ];
+const PATHS = ['anime', 'series'];
+
+function readPath() {
+  try {
+    const v = new URLSearchParams(window.location.search).get('path');
+    return PATHS.includes(v) ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+function PathChooser({ onPick }) {
+  return (
+    <div className="mp-choose">
+      <button type="button" className="mp-card is-main" onClick={() => onPick('anime')}>
+        <span className="mp-icon" aria-hidden="true">🎬</span>
+        <span className="mp-text">
+          <strong>Make an anime cartoon</strong>
+          <span>Add your characters, say what happens, and we make a finished anime episode with AI video and acted voices.</span>
+          <em>Paid per episode. You see the exact price before anything is charged.</em>
+        </span>
+        <span className="mp-go" aria-hidden="true">›</span>
+      </button>
+      <button type="button" className="mp-card" onClick={() => onPick('series')}>
+        <span className="mp-icon" aria-hidden="true">📝</span>
+        <span className="mp-text">
+          <strong>Plan a whole series with the Showrunner</strong>
+          <span>Map out episodes, scenes and dialogue, design your cast, and watch a storyboard before you spend anything.</span>
+          <em>Free to plan. It runs on your device with no AI fees. You only pay if you ask the AI Director for help or turn an episode into AI video.</em>
+        </span>
+        <span className="mp-go" aria-hidden="true">›</span>
+      </button>
+    </div>
+  );
+}
 
 const DEFAULT_INPUT = {
   premise: 'A bike courier discovers the package she is delivering is a talking robot cat that someone wants back.',
@@ -81,7 +117,26 @@ function useMemoryProfile() {
 }
 
 export default function MaestroStudio() {
-  const [tab, setTab] = useState('quick');
+  const [path, setPathState] = useState(null);
+  const [tab, setTab] = useState('showrunner');
+  const search = useSearchParams();
+  const urlPath = search?.get('path');
+  useEffect(() => { setPathState(readPath()); }, [urlPath]);
+  const setPath = (next) => {
+    setPathState(next);
+    if (next === 'series') setTab('showrunner');
+    try {
+      const url = new URL(window.location.href);
+      if (next) url.searchParams.set('path', next); else url.searchParams.delete('path');
+      window.history.pushState(null, '', url);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch { /* ignore */ }
+  };
+  useEffect(() => {
+    const onPop = () => setPathState(readPath());
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
   const [input, setInput] = useState(DEFAULT_INPUT);
   const [memory, record] = useMemoryProfile();
   const [plan, setPlan] = useState(null);
@@ -116,38 +171,45 @@ export default function MaestroStudio() {
     makePlan(input, next);
   };
 
-  const advancedTabs = TABS.filter(([id]) => id !== 'quick');
+  if (!path) return <div className="maestro"><PathChooser onPick={setPath} /></div>;
+
+  if (path === 'anime') {
+    return (
+      <div className="maestro">
+        <div className="mp-bar">
+          <strong>🎬 Anime cartoon</strong>
+          <button type="button" className="mp-switch" onClick={() => setPath(null)}>Change</button>
+        </div>
+        <QuickCartoon memory={memory} onPlan={(p, inp) => { setPlan(p); setInput((cur) => ({ ...cur, ...inp })); }} />
+        <p className="mp-other">Want to plan a whole series first? <button type="button" onClick={() => setPath('series')}>Use the free Showrunner</button></p>
+      </div>
+    );
+  }
+
   return (
     <div className="maestro">
-      {tab !== 'quick' && (
-        <p className="maestro-row">
-          <button type="button" className="maestro-primary" onClick={() => setTab('quick')}>← Back to Make my cartoon</button>
-          <span className="maestro-level">{levelFor(memory.xp).title} · {memory.xp} XP · Academy {academyProgress(memory).percent}%</span>
-        </p>
-      )}
-      {tab !== 'quick' && (
-        <nav className="maestro-tabs" aria-label="Advanced tools">
-          {advancedTabs.map(([id, label]) => (
-            <button key={id} type="button" className={tab === id ? 'is-active' : ''} onClick={() => setTab(id)}>{label}</button>
-          ))}
-        </nav>
-      )}
-      {tab === 'quick' && <QuickCartoon memory={memory} onPlan={(p, inp) => { setPlan(p); setInput((cur) => ({ ...cur, ...inp })); }} />}
+      <div className="mp-bar">
+        <strong>📝 Showrunner</strong>
+        <span className="mp-free">Free to plan</span>
+        <button type="button" className="mp-switch" onClick={() => setPath(null)}>Change</button>
+      </div>
+      <p className="mp-why">The Showrunner plans on your device, so planning, the Production Bible and the storyboard cost nothing. You only pay for the AI Director&apos;s writing help (priced first) or when you make an episode as AI video in step 5.</p>
+      <nav className="maestro-tabs mp-steps" aria-label="Showrunner steps">
+        {SERIES_TABS.map(([id, label]) => (
+          <button key={id} type="button" className={`${tab === id ? 'is-active' : ''}${id === 'zero' ? ' is-video' : ''}`} onClick={() => setTab(id)}>{label}</button>
+        ))}
+      </nav>
       {tab === 'showrunner' && <ShowrunnerPanel input={input} setInput={setInput} plan={plan} setPlan={setPlan} makePlan={makePlan} feedback={feedback} record={record} />}
       {tab === 'characters' && <CharacterStudio input={input} setInput={setInput} plan={plan} makePlan={makePlan} />}
       {tab === 'bible' && plan && <BiblePanel plan={plan} />}
       {tab === 'toon' && plan && <ToonPanel plan={plan} />}
       {tab === 'academy' && plan && <AcademyPanel plan={plan} memory={memory} record={record} />}
       {tab === 'zero' && plan && <ZeroPanel plan={plan} />}
-      {tab === 'quick' && (
-        <details className="maestro-advanced">
-          <summary>More tools: AI video episode, Showrunner, Character Studio and more</summary>
-          <nav className="maestro-tabs" aria-label="Advanced tools">
-            {advancedTabs.map(([id, label]) => (
-              <button key={id} type="button" className={id === 'zero' ? 'is-primary' : ''} onClick={() => setTab(id)}>{label}</button>
-            ))}
-          </nav>
-        </details>
+      {tab !== 'zero' && (
+        <p className="mp-next">
+          <span className="maestro-level">{levelFor(memory.xp).title} · {memory.xp} XP · Academy {academyProgress(memory).percent}%</span>
+          <button type="button" className="maestro-primary" onClick={() => setTab(SERIES_TABS[Math.min(SERIES_TABS.findIndex(([id]) => id === tab) + 1, 4)][0])}>Next step ›</button>
+        </p>
       )}
     </div>
   );

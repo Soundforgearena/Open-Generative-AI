@@ -9,7 +9,7 @@ const MAESTRO_ON = process.env.NEXT_PUBLIC_CINEX_MAESTRO === 'on';
 const makeOptions = [
   { title: 'A video', description: 'From your idea or script. Short films, stories, series.', icon: '🎬', href: '/create' },
   { title: 'A music video', description: 'Upload your song. Lip sync, dance and story shots.', icon: '🎵', href: '/music-video' },
-  ...(MAESTRO_ON ? [{ title: 'An anime cartoon', description: 'Your characters, your story, made in anime style.', icon: '✦', href: '/maestro' }] : []),
+  ...(MAESTRO_ON ? [{ title: 'An anime cartoon', description: 'Your characters, your story, made in anime style.', icon: '✦', href: '/maestro?path=anime' }] : []),
 ];
 
 const trustPoints = [
