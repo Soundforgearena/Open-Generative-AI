@@ -69,3 +69,25 @@ test('treatment: plans that fit are left as they are', () => {
   const plan = planFromTreatment(normalizeTreatment(raw([{ kind: 'line', speaker: 'Kato', text: 'Hello.', emotion: 'neutral' }])));
   assert.equal(partsPlan(plan), plan);
 });
+
+test('lines over comms cut to the speaker at their own station and keep their lip sync', async () => {
+  const { normalizeTreatment, planFromTreatment } = await import('../lib/maestro/treatment.js');
+  const { partsPlan, studioVoicedEpisodePlan } = await import('../lib/maestro/studio-handoff.js');
+  const t = normalizeTreatment({
+    title: 'Comms test', genre: 'scifi', episode_minutes: 1,
+    cast: [{ name: 'Kato Nsubuga', role: 'hero', appearance: 'locs' }, { name: 'Amara Sanyu', role: 'engineer', appearance: 'braids' }, { name: 'The Woman in White', role: 'assassin', appearance: 'silver hair' }],
+    episode: { number: 1, title: 'One', scenes: [{ heading: 'EXT. ROOF, NIGHT', location: 'Roof', summary: 'x', purpose: 'hook', beats: [
+      { kind: 'action', text: 'Kato stands on the roof.' },
+      { kind: 'line', speaker: 'Amara Sanyu (over comms)', text: 'That train weighs two hundred tonnes.', emotion: 'worried' },
+      { kind: 'line', speaker: 'The Woman in White', text: 'Subject Seven.', emotion: 'neutral' },
+    ] }] },
+  });
+  assert.equal(t.episode.scenes[0].beats[1].speaker, 'Amara Sanyu');
+  assert.equal(t.episode.scenes[0].beats[1].offscreen, true);
+  const plan = planFromTreatment(t);
+  assert.equal(plan.cast.find((c) => c.name === 'The Woman in White').short, 'Woman');
+  const v = studioVoicedEpisodePlan(partsPlan(plan), 1);
+  const comms = v.plan.scenes.find((s) => /over comms/.test(s.prompt));
+  assert.ok(comms && /Amara Sanyu/.test(comms.prompt) && !/Kato/.test(comms.prompt));
+  assert.ok(v.windows.find((w) => w.lipSync));
+});
